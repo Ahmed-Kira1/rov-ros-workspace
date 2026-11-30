@@ -1,0 +1,84 @@
+<?xml version="1.0"?>
+<!--
+  One propeller link + revolute joint + Thruster plugin per entry of the
+  `thrusters` list. The joint axis is the thruster axis, so positive thrust
+  pushes along `axis`; the force acts at the propeller link origin (`position`).
+-->
+<root xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:macro name="rov_thruster" params="model_name t propeller">
+    <xacro:property name="pos" value="${t['position']}"/>
+    <xacro:property name="ax" value="${t['axis']}"/>
+    <xacro:property name="mp" value="${propeller['mass']}"/>
+    <xacro:property name="r" value="${propeller['radius']}"/>
+    <!-- Orientation that turns a z-aligned cylinder visual onto the thrust axis. -->
+    <xacro:property name="vis_pitch" value="${math.atan2(math.sqrt(ax[0] ** 2 + ax[1] ** 2), ax[2])}"/>
+    <xacro:property name="vis_yaw" value="${math.atan2(ax[1], ax[0])}"/>
+
+    <link name="propeller_${t['name']}">
+      <pose>${pos[0]} ${pos[1]} ${pos[2]} 0 0 0</pose>
+      <inertial>
+        <mass>${mp}</mass>
+        <!-- Isotropic, so the value does not depend on the axis direction. -->
+        <inertia>
+          <ixx>${0.5 * mp * r * r}</ixx>
+          <iyy>${0.5 * mp * r * r}</iyy>
+          <izz>${0.5 * mp * r * r}</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <visual name="visual">
+        <pose>0 0 0 0 ${vis_pitch} ${vis_yaw}</pose>
+        <geometry>
+          <cylinder>
+            <radius>${r}</radius>
+            <length>${propeller['length']}</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.15 0.15 0.15 1</ambient>
+          <diffuse>0.15 0.15 0.15 1</diffuse>
+        </material>
+      </visual>
+    </link>
+
+    <joint name="thruster_${t['name']}_joint" type="revolute">
+      <parent>base_link</parent>
+      <child>propeller_${t['name']}</child>
+      <axis>
+        <xyz>${ax[0]} ${ax[1]} ${ax[2]}</xyz>
+        <limit>
+          <lower>-1e12</lower>
+          <upper>1e12</upper>
+          <!-- DART velocity control needs a finite effort limit. -->
+          <effort>1e6</effort>
+          <velocity>-1</velocity>
+        </limit>
+      </axis>
+    </joint>
+
+    <!-- Listens on /model/<model_name>/joint/thruster_<name>_joint/cmd_thrust
+         (gz.msgs.Double, newtons). -->
+    <plugin filename="gz-sim-thruster-system" name="gz::sim::systems::Thruster">
+      <namespace>${model_name}</namespace>
+      <joint_name>thruster_${t['name']}_joint</joint_name>
+      <fluid_density>${water_density}</fluid_density>
+      <propeller_diameter>${propeller['diameter']}</propeller_diameter>
+      <thrust_coefficient>${propeller['thrust_coefficient']}</thrust_coefficient>
+      <max_thrust_cmd>${t['max_thrust']}</max_thrust_cmd>
+      <min_thrust_cmd>${t['min_thrust']}</min_thrust_cmd>
+      <velocity_control>true</velocity_control>
+    </plugin>
+  </xacro:macro>
+
+  <xacro:macro name="rov_thrusters" params="model_name thrusters propeller">
+    <xacro:if value="${len(thrusters) > 0}">
+      <xacro:rov_thruster model_name="${model_name}" t="${thrusters[0]}" propeller="${propeller}"/>
+      <xacro:rov_thrusters model_name="${model_name}" thrusters="${thrusters[1:]}"
+                           propeller="${propeller}"/>
+    </xacro:if>
+  </xacro:macro>
+
+</root>

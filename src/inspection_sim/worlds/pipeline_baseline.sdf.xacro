@@ -1,0 +1,66 @@
+<?xml version="1.0"?>
+<!--
+  Default inspection world: water below `surface_z`, air above it, a flat
+  seabed and one straight pipe. Generated from config/environment.yaml by
+  launch/sim.launch.py. The vehicle is spawned separately by the launch file.
+-->
+<sdf version="1.11" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="environment_file" default="$(find inspection_sim)/config/environment.yaml"/>
+  <xacro:property name="env" value="${xacro.load_yaml('$(arg environment_file)')}"/>
+  <xacro:property name="amb" value="${env['scene']['ambient']}"/>
+  <xacro:property name="bg" value="${env['scene']['background']}"/>
+
+  <world name="${env['world_name']}">
+
+    <physics name="default_physics" type="ode">
+      <max_step_size>${env['physics_step']}</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+
+    <!-- Water below the surface, air above it. Only box, sphere and cylinder
+         collision shapes are supported by graded buoyancy. -->
+    <plugin filename="gz-sim-buoyancy-system" name="gz::sim::systems::Buoyancy">
+      <graded_buoyancy>
+        <default_density>${env['water_density']}</default_density>
+        <density_change>
+          <above_depth>${env['surface_z']}</above_depth>
+          <density>${env['air_density']}</density>
+        </density_change>
+      </graded_buoyancy>
+    </plugin>
+
+    <scene>
+      <ambient>${amb[0]} ${amb[1]} ${amb[2]} ${amb[3]}</ambient>
+      <background>${bg[0]} ${bg[1]} ${bg[2]} ${bg[3]}</background>
+      <shadows>false</shadows>
+    </scene>
+
+    <light type="directional" name="sun">
+      <cast_shadows>false</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <direction>-0.3 0.2 -0.9</direction>
+    </light>
+
+    <include>
+      <uri>model://seabed_flat</uri>
+      <name>seabed</name>
+      <pose>0 0 ${env['seabed_z']} 0 0 0</pose>
+    </include>
+
+    <!-- Pipe axis along world +x, resting on the seabed (pipe radius 0.15 m). -->
+    <include>
+      <uri>model://pipeline_straight</uri>
+      <name>pipeline</name>
+      <pose>8 0 ${env['seabed_z'] + 0.15} 0 0 0</pose>
+    </include>
+
+  </world>
+</sdf>

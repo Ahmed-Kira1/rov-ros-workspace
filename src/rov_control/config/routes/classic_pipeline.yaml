@@ -1,0 +1,9 @@
+# Pipeline schematic of the Gazebo Classic world (inspection_sim/worlds/pipeline_classic.sdf):
+# a 0.30 m pipe, axis along world x from -2 m to 18 m, resting on the seabed (top at z = -10).
+format: rov_pipeline_route/1
+frame_id: world        # Gazebo world: ENU (x east, y north, z UP), origin at the world origin, surface z = 0
+units: m
+pipe_diameter: 0.30
+centerline:            # ordered pipe-axis points [x, y, z] (centre of the cross-section)
+  - [-2.0, 0.0, -9.85]
+  - [18.0, 0.0, -9.85]

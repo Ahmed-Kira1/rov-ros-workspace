@@ -1,0 +1,79 @@
+# Physical parameters of the simple four-thruster ROV.
+# Single source of truth: read by xacro/simple_rov.sdf.xacro (simulation model)
+# and by rov_thrust_allocator (thrust allocation).
+#
+# Frames and units: SI units. Body frame FLU (x forward, y left, z up).
+# The base_link origin is the vehicle centre of mass (CoM); all positions are
+# relative to it. Values are PLACEHOLDER ESTIMATES, see README.md.
+
+name: rov
+
+body:
+  size: [0.40, 0.30, 0.20]       # box length (x), width (y), height (z) [m]
+  mass: 23.6                     # body link only [kg]; total = body + 4 propellers
+  # Centre of buoyancy height above the CoM [m]. The buoyancy box is raised by
+  # this amount, which gives a passive righting moment in roll and pitch.
+  cob_above_com: 0.03
+  # Added mass for a fully submerged body [kg] and [kg m^2] (SDFormat
+  # <fluid_added_mass>, positive values). Rough estimates.
+  added_mass: {xx: 5.0, yy: 12.0, zz: 20.0, pp: 0.05, qq: 0.08, rr: 0.06}
+  # Hydrodynamic damping (gz Hydrodynamics plugin naming, negative values).
+  # Quadratic terms: -0.5 * rho * Cd * A with Cd = 1.05; rotational terms from
+  # the same Cd integrated over the faces. Linear terms are placeholders.
+  damping:
+    xU: -5.0
+    xUabsU: -31.5
+    yV: -5.0
+    yVabsV: -42.0
+    zW: -5.0
+    zWabsW: -63.0
+    kP: -0.5
+    kPabsP: -0.064
+    mQ: -0.5
+    mQabsQ: -0.134
+    nR: -0.5
+    nRabsR: -0.11
+
+propeller:
+  mass: 0.05                     # per propeller link [kg]
+  radius: 0.038                  # visual/inertia only [m]
+  length: 0.02                   # visual/inertia only [m]
+  diameter: 0.076                # Thruster plugin: sets propeller spin speed only
+  thrust_coefficient: 0.0067     # Thruster plugin: sets propeller spin speed only
+
+# Thrusters. position: thrust application point relative to the CoM [m].
+# axis: direction of positive thrust in the body frame (unit vector).
+# Commanded thrust is clamped to [min_thrust, max_thrust] [N].
+thrusters:
+  - name: left
+    position: [0.0, 0.18, 0.0]
+    axis: [1.0, 0.0, 0.0]
+    min_thrust: -30.0
+    max_thrust: 30.0
+  - name: right
+    position: [0.0, -0.18, 0.0]
+    axis: [1.0, 0.0, 0.0]
+    min_thrust: -30.0
+    max_thrust: 30.0
+  - name: front
+    position: [0.15, 0.0, 0.0]
+    axis: [0.0, 0.0, 1.0]
+    min_thrust: -30.0
+    max_thrust: 30.0
+  - name: rear
+    position: [-0.15, 0.0, 0.0]
+    axis: [0.0, 0.0, 1.0]
+    min_thrust: -30.0
+    max_thrust: 30.0
+
+state_sensors:
+  odometry_rate: 50.0            # ground-truth odometry [Hz]
+  imu_rate: 100.0                # [Hz]
+  imu_gyro_noise_stddev: 0.0     # [rad/s], 0 disables noise
+  imu_accel_noise_stddev: 0.0    # [m/s^2], 0 disables noise
+
+# Named mount frames for future payloads (camera, lights, sonar).
+# pose: [x, y, z, roll, pitch, yaw] relative to base_link [m, rad].
+mounts:
+  camera_mount: [0.21, 0.0, 0.03, 0.0, 0.5236, 0.0]
+  payload_mount: [0.0, 0.0, -0.08, 0.0, 0.0, 0.0]

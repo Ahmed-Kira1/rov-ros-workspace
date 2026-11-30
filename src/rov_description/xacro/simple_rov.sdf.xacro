@@ -1,0 +1,56 @@
+<?xml version="1.0"?>
+<!--
+  Simple four-thruster ROV, generated from config/simple_rov.yaml.
+
+  Generate the SDF by hand:
+    xacro $(ros2 pkg prefix rov_description)/share/rov_description/xacro/simple_rov.sdf.xacro
+
+  Arguments:
+    params_file    vehicle parameter YAML (default: config/simple_rov.yaml)
+    water_density  must match the world's Buoyancy density [kg/m^3]
+    current_x/y/z  steady water current for the Hydrodynamics plugin [m/s]
+-->
+<sdf version="1.11" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="params_file" default="$(find rov_description)/config/simple_rov.yaml"/>
+  <xacro:arg name="water_density" default="1000.0"/>
+  <xacro:arg name="current_x" default="0.0"/>
+  <xacro:arg name="current_y" default="0.0"/>
+  <xacro:arg name="current_z" default="0.0"/>
+
+  <xacro:property name="p" value="${xacro.load_yaml('$(arg params_file)')}"/>
+  <xacro:property name="water_density" value="$(arg water_density)"/>
+
+  <xacro:include filename="$(find rov_description)/xacro/macros/body.xacro"/>
+  <xacro:include filename="$(find rov_description)/xacro/macros/thruster.xacro"/>
+  <xacro:include filename="$(find rov_description)/xacro/macros/state_sensors.xacro"/>
+
+  <model name="${p['name']}">
+
+    <xacro:rov_body body="${p['body']}" propeller="${p['propeller']}"
+                    thrusters="${p['thrusters']}"
+                    current="$(arg current_x) $(arg current_y) $(arg current_z)">
+      <link_extras>
+        <xacro:rov_imu model_name="${p['name']}" cfg="${p['state_sensors']}"/>
+      </link_extras>
+    </xacro:rov_body>
+
+    <xacro:rov_thrusters model_name="${p['name']}" thrusters="${p['thrusters']}"
+                         propeller="${p['propeller']}"/>
+
+    <xacro:rov_odometry model_name="${p['name']}" cfg="${p['state_sensors']}"/>
+
+    <!-- Mount frames for future payloads (camera, lights, sonar). -->
+    <xacro:macro name="rov_mount_frames" params="mounts names">
+      <xacro:if value="${len(names) > 0}">
+        <xacro:property name="m" value="${mounts[names[0]]}"/>
+        <frame name="${names[0]}" attached_to="base_link">
+          <pose>${m[0]} ${m[1]} ${m[2]} ${m[3]} ${m[4]} ${m[5]}</pose>
+        </frame>
+        <xacro:rov_mount_frames mounts="${mounts}" names="${names[1:]}"/>
+      </xacro:if>
+    </xacro:macro>
+    <xacro:rov_mount_frames mounts="${p['mounts']}" names="${python.sorted(p['mounts'].keys())}"/>
+
+  </model>
+</sdf>

@@ -1,0 +1,67 @@
+# Depth and heading controller parameters (ROS 2 parameter file).
+# SI units; depth positive down, heading = ENU yaw from world +x [rad].
+#
+# Gains from pole placement on the linearised 1-DOF plants M y'' + D y' = u
+# (Gazebo Classic: no added mass), PD part critically damped at w_n:
+#   Kp = M w_n^2,  Kd = 2 w_n M - D,  Ki = Kp w_n / 10
+#   depth:   M = 23.8 kg,     D = 5 N s/m,       w_n = 1.0 rad/s
+#   heading: Iz = 0.497 kg m2, D = 0.5 N m s/rad, w_n = 1.5 rad/s
+# For the Harmonic model (added mass: M = 43.8 kg, Iz = 0.557 kg m2) recompute
+# with the same formulas; these gains stay stable there (depth zeta about 0.74).
+depth_heading_controller:
+  ros__parameters:
+    state_timeout: 0.25          # [s sim] older state -> FAULT (allocator times out at 0.5 s)
+    watchdog_rate: 20.0          # [Hz sim]
+    autostart: false             # true: enable as soon as inputs are ready
+
+    surface_z: 0.0               # world z of the water surface [m]
+    min_depth: 0.5               # depth setpoints are clamped to [min_depth, max_depth] [m]
+    max_depth: 9.0               # seabed at 10 m, pipe top at 9.7 m
+    depth_fault_margin: 0.5      # FAULT if depth < 0 or > max_depth + margin [m]
+    max_tilt: 0.5                # FAULT if |roll| or |pitch| exceeds this [rad]
+
+    net_buoyancy: 0.0            # buoyancy - weight [N]: Classic 0.0, Harmonic +1.96
+    min_tilt_cos: 0.7            # floor of cos(roll) cos(pitch) in tilt compensation
+    anti_windup: true
+    max_dt: 0.2                  # [s] longer gaps between states skip integration
+
+    # Per-axis output limits. Every combination keeps each thruster within +-30 N,
+    # so the allocator never scales the command (checked at startup).
+    limits:
+      force_x: 20.0              # reserved for the future surge-speed loop [N]
+      force_z: 40.0              # [N]
+      torque_z: 3.0              # [N m]
+
+    depth:
+      enabled: true
+      kp: 24.0                   # [N/m]
+      ki: 2.4                    # [N/(m s)]
+      kd: 43.0                   # [N s/m]
+      integral_limit: 10.0       # [N]
+      setpoint_rate: 0.25        # reference prefilter [m/s], 0 disables it
+
+    heading:
+      enabled: true
+      kp: 1.1                    # [N m/rad]
+      ki: 0.17                   # [N m/(rad s)]
+      kd: 1.0                    # [N m s/rad]
+      integral_limit: 0.5        # [N m]
+      setpoint_rate: 0.3         # reference prefilter [rad/s], 0 disables it
+
+    # Surge-speed loop (body forward speed u). Off by default, so depth and heading
+    # behave exactly as validated; navigation_classic.launch.py switches it on
+    # (control_classic.launch.py surge_enabled:=true).
+    #   force.x = M du_ref/dt + D u_ref + D2 u_ref|u_ref| + Kp e_u + Ki int(e_u)
+    # The feedforward model M, D, D2 comes from the vehicle YAML (total mass, -xU,
+    # -xUabsU: 23.8 kg, 5.0, 31.5) unless surge.mass / drag_linear / drag_quadratic
+    # are set here. PI by pole placement on M u' + D_eff u, linearised at 0.3 m/s
+    # (D_eff = D + 2 D2 u0 = 23.9): Ki = M w^2, Kp = 2 zeta w M - D_eff, w ~ 0.7 rad/s.
+    surge:
+      enabled: false
+      kp: 24.0                   # [N/(m/s)]
+      ki: 12.0                   # [N/m]
+      integral_limit: 5.0        # [N]
+      accel_limit: 0.1           # reference prefilter [m/s^2], 0 disables it
+      max_speed: 0.5             # setpoints clamped to [-max_reverse, max_speed] [m/s]
+      max_reverse: 0.1           # [m/s]
+      setpoint_timeout: 0.5      # [s sim] no fresh setpoint -> speed target 0

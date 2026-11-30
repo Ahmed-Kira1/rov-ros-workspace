@@ -1,0 +1,51 @@
+<?xml version="1.0"?>
+<!--
+  Basic state measurements:
+  - rov_odometry: ground-truth odometry (exact simulator state, not a real
+    sensor) on /model/<model_name>/odometry (gz.msgs.Odometry). Pose is in the
+    world frame, twist in the body frame. Goes at model level.
+  - rov_imu: IMU on /<model_name>/imu (gz.msgs.IMU). Goes inside base_link and
+    needs gz-sim-imu-system in the world.
+-->
+<root xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:macro name="rov_odometry" params="model_name cfg">
+    <plugin filename="gz-sim-odometry-publisher-system"
+            name="gz::sim::systems::OdometryPublisher">
+      <dimensions>3</dimensions>
+      <odom_publish_frequency>${cfg['odometry_rate']}</odom_publish_frequency>
+      <odom_frame>world</odom_frame>
+      <robot_base_frame>${model_name}/base_link</robot_base_frame>
+    </plugin>
+  </xacro:macro>
+
+  <xacro:macro name="imu_axis_noise" params="axis stddev">
+    <xacro:element xacro:name="${axis}">
+      <noise type="gaussian"><mean>0</mean><stddev>${stddev}</stddev></noise>
+    </xacro:element>
+  </xacro:macro>
+
+  <xacro:macro name="rov_imu" params="model_name cfg">
+    <sensor name="imu" type="imu">
+      <always_on>1</always_on>
+      <update_rate>${cfg['imu_rate']}</update_rate>
+      <topic>/${model_name}/imu</topic>
+      <gz_frame_id>${model_name}/base_link</gz_frame_id>
+      <xacro:if value="${cfg['imu_gyro_noise_stddev'] > 0 or cfg['imu_accel_noise_stddev'] > 0}">
+        <imu>
+          <angular_velocity>
+            <xacro:imu_axis_noise axis="x" stddev="${cfg['imu_gyro_noise_stddev']}"/>
+            <xacro:imu_axis_noise axis="y" stddev="${cfg['imu_gyro_noise_stddev']}"/>
+            <xacro:imu_axis_noise axis="z" stddev="${cfg['imu_gyro_noise_stddev']}"/>
+          </angular_velocity>
+          <linear_acceleration>
+            <xacro:imu_axis_noise axis="x" stddev="${cfg['imu_accel_noise_stddev']}"/>
+            <xacro:imu_axis_noise axis="y" stddev="${cfg['imu_accel_noise_stddev']}"/>
+            <xacro:imu_axis_noise axis="z" stddev="${cfg['imu_accel_noise_stddev']}"/>
+          </linear_acceleration>
+        </imu>
+      </xacro:if>
+    </sensor>
+  </xacro:macro>
+
+</root>

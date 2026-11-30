@@ -1,0 +1,487 @@
+# Closed-loop test scenarios for scenario_runner (Gazebo Classic, ground truth).
+#
+# Every run: disable the controller, /reset_world (ROV back to 8 m depth, heading 0,
+# at rest), wait `settle`, enable (holds the current depth and heading), optionally
+# drive to `initial` setpoints and wait, apply `params` to the controller, then
+# record `duration` seconds with `events` at times relative to the recording start.
+# Controller parameters are restored afterwards.
+#
+# events:      {at, depth} | {at, heading_deg} | {at, depth_raw: nan} | {at, surge}
+#              {at, surge_silence: true}   stop refreshing the speed setpoint (timeout test)
+#              {at, nav_stop: true} | {at, disable: true}
+#              {when: tracking_cruise, speed: [low, high], sustain, nav_stop|disable}
+#                  fires once segment >= 0 has been TRACK at that speed for sustain seconds
+#              {at, force: [x,y,z], torque: [x,y,z], duration}   world frame, on rov::base_link;
+#              duration < 0 = until the end of the run. A surge value is republished at 10 Hz
+#              until the next surge event or surge_silence, because the controller drops the
+#              speed target 0.5 s after the last message.
+# route:       {file, start_mode, record_after}  needs the waypoint follower
+#              (navigation_classic.launch.py). Recording stops record_after seconds after
+#              DONE or ABORTED, or at duration, whichever comes first.
+# evaluate:    {axis, type: step | hold | disturbance | final, ...}
+#              axis surge uses body forward speed. Also: peak, stop, path, endpoint,
+#              speed, turn, nav_status (no axis; see scenario_runner.evaluate).
+#              Also disable: separate safety times for wrench and thruster commands.
+#              A scenario `safety:` block is reported on its own and is not part of
+#              the acceptance result.
+#              step: uses the event at `event` (index) as the step; band_abs [m or deg].
+#                    settling and steady-state error end at the next command on that axis
+#              hold: target (default: depth reference at `from`, else the first sample), from, to
+#              disturbance: from/to = disturbance interval, band
+#              final: debug field compared with expect
+# criteria:    metric: limit         ->  pass if |value| <= limit
+#              metric: [low, high]   ->  pass if low <= value <= high
+#              Prediction values (model-in-the-loop) are listed in README.md.
+
+defaults:
+  settle: 3.0
+  depth_band: 0.05      # [m]
+  heading_band: 2.0     # [deg]
+
+scenarios:
+
+  # ---------------------------------------------------------------- T1 hold
+  T1_depth_heading_hold:
+    duration: 60.0
+    evaluate:
+      - {axis: depth, type: hold, from: 5.0}
+      - {axis: heading, type: hold, from: 5.0}
+    criteria:
+      depth.rms_error: 0.02
+      depth.max_abs_error: 0.05
+      heading.rms_error: 0.5
+      heading.max_abs_error: 1.0
+
+  T1b_hold_buoyancy_feedforward:  # Harmonic-like +1.96 N net buoyancy, cancelled by feedforward
+    params: {net_buoyancy: 1.96}
+    duration: 30.0
+    events: [{at: 0.0, force: [0.0, 0.0, 1.96], torque: [0.0, 0.0, 0.0], duration: -1.0}]
+    evaluate: [{axis: depth, type: hold, from: 0.0}]
+    criteria: {depth.max_abs_error: 0.01}
+
+  # ---------------------------------------------------------------- T2 depth steps
+  T2a_depth_step_up_1m:
+    duration: 40.0
+    events: [{at: 5.0, depth: 7.0}]
+    evaluate: [{axis: depth, type: step, event: 0}]
+    criteria: {depth.overshoot_pct: 10.0, depth.settling_time: 15.0, depth.steady_state_error: 0.02}
+
+  T2b_depth_step_down_1m:
+    duration: 40.0
+    events: [{at: 5.0, depth: 9.0}]
+    evaluate: [{axis: depth, type: step, event: 0}]
+    criteria: {depth.overshoot_pct: 10.0, depth.settling_time: 15.0, depth.steady_state_error: 0.02}
+
+  T2c_depth_step_raw_1m:          # prefilter off: classical step response (characterisation)
+    params: {depth.setpoint_rate: 0.0}
+    duration: 40.0
+    events: [{at: 5.0, depth: 7.0}]
+    evaluate: [{axis: depth, type: step, event: 0}]
+    criteria: {depth.overshoot_pct: 20.0, depth.settling_time: 25.0, depth.steady_state_error: 0.02}
+
+  T2d_depth_step_5m_ramped:
+    duration: 60.0
+    events: [{at: 5.0, depth: 3.0}]
+    evaluate: [{axis: depth, type: step, event: 0}]
+    criteria: {depth.overshoot_pct: 10.0, depth.settling_time: 35.0, depth.steady_state_error: 0.02,
+               depth.saturated_fraction: 0.0}
+
+  # ---------------------------------------------------------------- T3 heading steps
+  T3a_heading_step_45:
+    duration: 30.0
+    events: [{at: 5.0, heading_deg: 45.0}]
+    evaluate: [{axis: heading, type: step, event: 0}]
+    criteria: {heading.overshoot_pct: 10.0, heading.settling_time: 10.0, heading.steady_state_error: 0.5}
+
+  T3b_heading_step_90:
+    initial: {heading_deg: 45.0, wait: 15.0}
+    duration: 35.0
+    events: [{at: 5.0, heading_deg: -45.0}]
+    evaluate: [{axis: heading, type: step, event: 0}]
+    criteria: {heading.overshoot_pct: 10.0, heading.settling_time: 15.0, heading.steady_state_error: 0.5}
+
+  T3c_heading_wrap_170_to_m170:  # must turn +20 deg through 180, not -340 deg
+    initial: {heading_deg: 170.0, wait: 25.0}
+    duration: 30.0
+    events: [{at: 5.0, heading_deg: -170.0}]
+    evaluate: [{axis: heading, type: step, event: 0}]
+    criteria: {heading.overshoot_pct: 10.0, heading.settling_time: 10.0, heading.steady_state_error: 0.5}
+
+  T3d_heading_step_raw_45:        # prefilter off (characterisation)
+    params: {heading.setpoint_rate: 0.0}
+    duration: 30.0
+    events: [{at: 5.0, heading_deg: 45.0}]
+    evaluate: [{axis: heading, type: step, event: 0}]
+    criteria: {heading.overshoot_pct: 20.0, heading.settling_time: 15.0, heading.steady_state_error: 0.5}
+
+  # ---------------------------------------------------------------- T4 coupling
+  T4a_heading_90_depth_coupling:
+    duration: 35.0
+    events: [{at: 5.0, heading_deg: 90.0}]
+    evaluate:
+      - {axis: heading, type: step, event: 0}
+      - {axis: depth, type: hold, from: 0.0}
+    criteria: {heading.overshoot_pct: 10.0, depth.max_abs_error: 0.05}
+
+  T4b_combined_depth_heading_steps:
+    duration: 40.0
+    events: [{at: 5.0, depth: 7.0}, {at: 5.0, heading_deg: 45.0}]
+    evaluate:
+      - {axis: depth, type: step, event: 0}
+      - {axis: heading, type: step, event: 1}
+    criteria: {depth.overshoot_pct: 10.0, depth.settling_time: 15.0,
+               heading.overshoot_pct: 10.0, heading.settling_time: 10.0}
+
+  # ---------------------------------------------------------------- T5 disturbances
+  # The lower bound on max_deviation proves that the disturbance really acted.
+  T5a_depth_pulse_down_5N:
+    duration: 30.0
+    events: [{at: 5.0, force: [0.0, 0.0, -5.0], torque: [0.0, 0.0, 0.0], duration: 3.0}]
+    evaluate: [{axis: depth, type: disturbance, from: 5.0, to: 8.0}]
+    criteria: {depth.max_deviation: [0.05, 0.3], depth.recovery_time: 10.0}
+
+  T5b_depth_pulse_up_5N:
+    duration: 30.0
+    events: [{at: 5.0, force: [0.0, 0.0, 5.0], torque: [0.0, 0.0, 0.0], duration: 3.0}]
+    evaluate: [{axis: depth, type: disturbance, from: 5.0, to: 8.0}]
+    criteria: {depth.max_deviation: [0.05, 0.3], depth.recovery_time: 10.0}
+
+  T5c_heading_pulse_0p3Nm:
+    duration: 30.0
+    events: [{at: 5.0, force: [0.0, 0.0, 0.0], torque: [0.0, 0.0, 0.3], duration: 3.0}]
+    evaluate: [{axis: heading, type: disturbance, from: 5.0, to: 8.0}]
+    criteria: {heading.max_deviation: [2.0, 20.0], heading.recovery_time: 10.0}
+
+  T5d_depth_constant_3N:          # integral action removes a constant disturbance
+    duration: 90.0
+    events: [{at: 5.0, force: [0.0, 0.0, 3.0], torque: [0.0, 0.0, 0.0], duration: -1.0}]
+    evaluate:
+      - {axis: depth, type: disturbance, from: 5.0, to: 5.0}
+      - {axis: depth, type: hold, from: 75.0}
+    criteria: {depth.max_deviation: [0.05, 0.2], depth.mean_error: 0.02, depth.max_abs_error: 0.03}
+
+  # ---------------------------------------------------------------- T6 anti-windup
+  T6a_antiwindup_on_5m_raw:
+    params: {depth.setpoint_rate: 0.0}
+    duration: 60.0
+    events: [{at: 5.0, depth: 3.0}]
+    evaluate: [{axis: depth, type: step, event: 0}]
+    criteria: {depth.overshoot_pct: 10.0}
+
+  T6b_antiwindup_off_5m_raw:      # comparison only: expected to overshoot much more than T6a
+    params: {depth.setpoint_rate: 0.0, anti_windup: false}
+    duration: 60.0
+    events: [{at: 5.0, depth: 3.0}]
+    evaluate: [{axis: depth, type: step, event: 0}]
+    criteria: {}
+
+  # ---------------------------------------------------------------- T7 setpoint safety
+  T7a_invalid_setpoints:
+    duration: 20.0
+    events: [{at: 3.0, depth_raw: .nan}, {at: 8.0, depth: 50.0}]
+    evaluate:
+      - {axis: depth, type: hold, from: 0.0, to: 8.0}
+      - {axis: depth, type: final, field: depth_target, expect: 9.0}
+    criteria: {depth.max_abs_error: 0.05, depth.final_error: 1.0e-6}
+
+  # ---------------------------------------------------------------- S surge speed
+  # Launch with the surge loop on (control_classic surge_enabled:=true, or
+  # navigation_classic). Each scenario also sets surge.enabled itself.
+  S1_surge_step_0p3:
+    params: {surge.enabled: true}
+    duration: 30.0
+    events: [{at: 5.0, surge: 0.3}]
+    evaluate:
+      - {axis: surge, type: step, event: 0, band_abs: 0.02, band_rel: 0.05}
+      - {axis: depth, type: hold, from: 5.0}
+      - {axis: heading, type: hold, from: 5.0}
+    criteria:
+      surge.overshoot_pct: 10.0
+      surge.settling_time: 8.0
+      surge.steady_state_error: 0.01
+      depth.max_abs_error: 0.05
+      heading.max_abs_error: 2.0
+
+  S2_surge_steps_0p3_0p5_0p3:
+    params: {surge.enabled: true}
+    duration: 55.0
+    # Each step is scored only until the next surge command.
+    events: [{at: 5.0, surge: 0.3}, {at: 20.0, surge: 0.5}, {at: 35.0, surge: 0.3}]
+    evaluate:
+      - {axis: surge, type: step, event: 1, name: surge_up, band_abs: 0.02, band_rel: 0.05}
+      - {axis: surge, type: step, event: 2, name: surge_down, band_abs: 0.02, band_rel: 0.05}
+      - {axis: depth, type: hold, from: 5.0}
+    criteria:
+      surge_up.overshoot_pct: 10.0
+      surge_up.settling_time: 8.0
+      surge_up.steady_state_error: 0.01
+      surge_down.overshoot_pct: 10.0
+      surge_down.settling_time: 8.0
+      surge_down.steady_state_error: 0.01
+      depth.max_abs_error: 0.05
+
+  S3_surge_stop:
+    params: {surge.enabled: true}
+    duration: 35.0
+    events: [{at: 0.0, surge: 0.3}, {at: 15.0, surge: 0.0}]
+    evaluate: [{type: stop, event: 1}]
+    criteria:
+      stop.stop_time: 6.0
+      stop.stop_distance: 1.0
+      stop.max_reverse_speed: 0.02
+      stop.speed_at_command: [0.2, 0.45]
+
+  S4_surge_setpoint_silence:
+    params: {surge.enabled: true}
+    duration: 30.0
+    events: [{at: 0.0, surge: 0.3}, {at: 15.0, surge_silence: true}]
+    evaluate: [{type: stop, event: 1}]
+    criteria:
+      stop.stop_time: 5.5
+      stop.stop_distance: 1.2
+      stop.speed_at_command: [0.2, 0.45]
+
+  S5_surge_drag_3N:
+    params: {surge.enabled: true}
+    duration: 50.0
+    events:
+      - {at: 0.0, surge: 0.3}
+      - {at: 15.0, force: [-3.0, 0.0, 0.0], torque: [0.0, 0.0, 0.0], duration: -1.0}
+    evaluate:
+      - {axis: surge, type: disturbance, from: 15.0, to: 50.0, target: 0.3, band: 0.02}
+      - {axis: surge, type: hold, from: 40.0, target: 0.3}
+    criteria:
+      surge.max_deviation: [0.01, 0.1]
+      surge.mean_error: 0.01
+
+  S6_surge_clamp_1mps:
+    params: {surge.enabled: true}
+    duration: 25.0
+    events: [{at: 2.0, surge: 1.0}]
+    evaluate:
+      - {axis: surge, type: hold, from: 15.0, target: 0.5}
+      - {type: peak, column: cmd_fx, name: force_x}
+    criteria:
+      surge.max_abs_error: 0.02
+      force_x.max_abs: 20.0
+
+  S7_turn_at_0p3:
+    params: {surge.enabled: true}
+    duration: 45.0
+    events: [{at: 0.0, surge: 0.3}, {at: 15.0, heading_deg: 90.0}]
+    evaluate:
+      - {axis: heading, type: step, event: 1}
+      - {axis: depth, type: hold, from: 15.0}
+    criteria:
+      heading.overshoot_pct: 10.0
+      heading.settling_time: 15.0
+      depth.max_abs_error: 0.05
+
+  # ---------------------------------------------------------------- R regression
+  # R1: surge loop off, same limits as the original scenarios.
+  # R2: surge loop on but no speed command (target stays 0).
+  R1_T2a_surge_off:
+    params: {surge.enabled: false}
+    duration: 40.0
+    events: [{at: 5.0, depth: 7.0}]
+    evaluate: [{axis: depth, type: step, event: 0}]
+    criteria: {depth.overshoot_pct: 10.0, depth.settling_time: 15.0, depth.steady_state_error: 0.02}
+
+  R1_T3a_surge_off:
+    params: {surge.enabled: false}
+    duration: 30.0
+    events: [{at: 5.0, heading_deg: 45.0}]
+    evaluate: [{axis: heading, type: step, event: 0}]
+    criteria: {heading.overshoot_pct: 10.0, heading.settling_time: 10.0, heading.steady_state_error: 0.5}
+
+  R1_T4b_surge_off:
+    params: {surge.enabled: false}
+    duration: 40.0
+    events: [{at: 5.0, depth: 7.0}, {at: 5.0, heading_deg: 45.0}]
+    evaluate:
+      - {axis: depth, type: step, event: 0}
+      - {axis: heading, type: step, event: 1}
+    criteria: {depth.overshoot_pct: 10.0, depth.settling_time: 15.0,
+               heading.overshoot_pct: 10.0, heading.settling_time: 10.0}
+
+  R1_T5a_surge_off:
+    params: {surge.enabled: false}
+    duration: 30.0
+    events: [{at: 5.0, force: [0.0, 0.0, -5.0], torque: [0.0, 0.0, 0.0], duration: 3.0}]
+    evaluate: [{axis: depth, type: disturbance, from: 5.0, to: 8.0}]
+    criteria: {depth.max_deviation: [0.05, 0.3], depth.recovery_time: 10.0}
+
+  R1_T7a_surge_off:
+    params: {surge.enabled: false}
+    duration: 20.0
+    events: [{at: 3.0, depth_raw: .nan}, {at: 8.0, depth: 50.0}]
+    evaluate:
+      - {axis: depth, type: hold, from: 0.0, to: 8.0}
+      - {axis: depth, type: final, field: depth_target, expect: 9.0}
+    criteria: {depth.max_abs_error: 0.05, depth.final_error: 1.0e-6}
+
+  R2_T1_surge_idle:
+    params: {surge.enabled: true}
+    duration: 60.0
+    evaluate:
+      - {axis: depth, type: hold, from: 5.0}
+      - {axis: heading, type: hold, from: 5.0}
+    criteria:
+      depth.max_abs_error: 0.05
+      heading.max_abs_error: 1.0
+
+  R2_T2a_surge_idle:
+    params: {surge.enabled: true}
+    duration: 40.0
+    events: [{at: 5.0, depth: 7.0}]
+    evaluate: [{axis: depth, type: step, event: 0}]
+    criteria: {depth.overshoot_pct: 10.0, depth.settling_time: 15.0, depth.steady_state_error: 0.02}
+
+  R2_T3a_surge_idle:
+    params: {surge.enabled: true}
+    duration: 30.0
+    events: [{at: 5.0, heading_deg: 45.0}]
+    evaluate: [{axis: heading, type: step, event: 0}]
+    criteria: {heading.overshoot_pct: 10.0, heading.settling_time: 10.0, heading.steady_state_error: 0.5}
+
+  R2_T4b_surge_idle:
+    params: {surge.enabled: true}
+    duration: 40.0
+    events: [{at: 5.0, depth: 7.0}, {at: 5.0, heading_deg: 45.0}]
+    evaluate:
+      - {axis: depth, type: step, event: 0}
+      - {axis: heading, type: step, event: 1}
+    criteria: {depth.overshoot_pct: 10.0, depth.settling_time: 15.0,
+               heading.overshoot_pct: 10.0, heading.settling_time: 10.0}
+
+  # ---------------------------------------------------------------- W waypoints
+  # Needs navigation_classic.launch.py (follower + surge loop). The vehicle always
+  # starts at the spawn pose (0, 0, -8); virtual routes are flown in open water.
+  W1_classic_pipeline:
+    params: {surge.enabled: true}
+    route: {file: classic_pipeline.yaml, start_mode: approach, record_after: 12.0}
+    duration: 200.0
+    evaluate:
+      - {type: path, cruise: 0.3}
+      - {type: endpoint, name: end}
+      - {type: speed, cruise: 0.3}
+      - {type: nav_status, name: nav}
+    criteria:
+      path.cross_track_rms: 0.10
+      path.cross_track_max: 0.25
+      path.vertical_rms: 0.05
+      path.vertical_max: 0.10
+      path.time_ratio: 1.3
+      end.end_error: 0.30
+      end.overshoot_past_end: 0.30
+      end.drift_after_done: 0.10
+      end.speed_after_done: 0.02
+      speed.speed_error_rms: 0.03
+      nav.mode: [5.0, 5.0]
+
+  W2_join_offset_2m:
+    params: {surge.enabled: true}
+    route: {file: test_offset.yaml, start_mode: join_nearest, record_after: 12.0}
+    duration: 150.0
+    evaluate:
+      - {type: path, band: 0.2}
+      - {type: nav_status, name: nav}
+    criteria:
+      path.cross_track_max: [1.5, 2.5]
+      path.convergence_time: 20.0
+      path.crossover: 0.30
+      nav.mode: [5.0, 5.0]
+
+  W3_l_turn_stop:
+    params: {surge.enabled: true}
+    route: {file: test_l_turn.yaml, start_mode: approach, record_after: 12.0}
+    duration: 200.0
+    evaluate:
+      - {type: path}
+      - {type: turn, name: turn}
+      - {type: nav_status, name: nav}
+    criteria:
+      path.cross_track_max: 0.30
+      turn.max_abs_speed: 0.05
+      nav.mode: [5.0, 5.0]
+
+  W4_zigzag_gentle:
+    params: {surge.enabled: true}
+    route: {file: test_zigzag.yaml, start_mode: approach, record_after: 12.0}
+    duration: 180.0
+    evaluate:
+      - {type: path}
+      - {type: min_speed, name: corner, above: 0.15}
+      - {type: nav_status, name: nav}
+    # corner.min_speed stays the acceptance gate at 0.15 m/s. corner.cap_min_speed is
+    # the slowest tracked speed before the final falling command, and corner.ramp_speed
+    # is that last tracked sample. A command held for more than 0.5 s is the tracked
+    # speed; a shorter repeat stays on the ramp. Those two are reported and are not gates.
+    criteria:
+      path.cross_track_max: 0.30
+      corner.min_speed: [0.15, 0.45]
+      nav.mode: [5.0, 5.0]
+
+  W5_slope:
+    params: {surge.enabled: true}
+    route: {file: test_slope.yaml, start_mode: approach, record_after: 12.0}
+    duration: 180.0
+    evaluate:
+      - {type: path}
+      - {type: nav_status, name: nav}
+    criteria:
+      path.vertical_rms: 0.05
+      path.vertical_max: 0.15
+      path.cross_track_max: 0.25
+      nav.mode: [5.0, 5.0]
+
+  W6a_stop_mid_route:
+    # Stop once the vehicle has been tracking the pipe at cruise speed for 1 s.
+    # The fixed 40 s mark fell during the planned turn onto the pipe, at rest.
+    params: {surge.enabled: true}
+    route: {file: classic_pipeline.yaml, start_mode: approach, record_after: 12.0}
+    duration: 180.0
+    events:
+      - {when: tracking_cruise, speed: [0.2, 0.45], sustain: 1.0, nav_stop: true}
+    evaluate:
+      - {type: stop, event: 0}
+      - {type: nav_status, name: nav}
+    criteria:
+      stop.stop_time: 6.0
+      stop.stop_distance: 1.0
+      stop.speed_at_command: [0.2, 0.45]
+      nav.mode: [6.0, 6.0]
+
+  W6b_disable_mid_route:
+    # Disable once the vehicle has tracked the pipe at cruise speed for 1 s.
+    # Acceptance is the original stop requirement and stays a failure when the
+    # vehicle is still above 0.02 m/s at 6 s. The safety block checks that the
+    # wrench and every thruster command reach zero and stay there, that the
+    # controller leaves ACTIVE, that navigation aborts, and that speed does not
+    # reverse. It does not replace the stop requirement.
+    # Coast distance, coast time and speed_at_6s are recorded and are not gates.
+    # A coast-clearance statement applies only to pipeline_classic.sdf
+    # (pipe diameter 0.30 m, axis x = -2..18 m, y = 0, centre z = -9.85 m,
+    # seabed z = -10 m) and to the trajectory of the run that produced it.
+    params: {surge.enabled: true}
+    require_active: false
+    route: {file: classic_pipeline.yaml, start_mode: approach, record_after: 12.0}
+    duration: 180.0
+    events:
+      - {when: tracking_cruise, speed: [0.2, 0.45], sustain: 1.0, disable: true}
+    evaluate:
+      - {type: stop, event: 0}
+      - {type: coast, event: 0}
+      - {type: disable, event: 0}
+      - {type: nav_status, name: nav}
+    criteria:
+      stop.stop_time: 6.0
+      stop.speed_at_command: [0.2, 0.45]
+      nav.mode: [6.0, 6.0]
+    safety:
+      disable.wrench_zero_time: 0.5
+      disable.thrust_zero_time: 0.5
+      disable.controller_idle_time: 0.5
+      disable.nav_abort_time: 0.5
+      disable.max_reverse_speed: 0.02
+      disable.thrust_max_abs_after: 0.001

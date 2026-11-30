@@ -1,0 +1,8 @@
+# format: rov_pipeline_route/1
+# frame_id: world
+# units: m
+# pipe_diameter: 0.30
+# Same pipe as classic_pipeline.yaml: ordered pipe-axis points, world ENU, z up.
+x,y,z
+-2.0,0.0,-9.85
+18.0,0.0,-9.85
