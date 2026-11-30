@@ -1,0 +1,22 @@
+# Default environment: stationary water, clear visibility, flat seabed, one pipe.
+# Read by worlds/pipeline_baseline.sdf.xacro and by launch/sim.launch.py (which
+# passes water_density and current to the vehicle model). SI units, world frame
+# z up. Nothing here assumes a specific site (river, offshore, facility).
+
+world_name: pipeline_baseline
+physics_step: 0.001            # [s]
+
+water_density: 1000.0          # [kg/m^3]; 1025 for typical seawater
+air_density: 1.2               # [kg/m^3], above the surface
+surface_z: 0.0                 # water surface height [m]
+seabed_z: -10.0                # top of the flat seabed [m]
+
+# Steady, uniform water current [m/s] in the world frame, applied through the
+# vehicle's Hydrodynamics plugin (<default_current>). Default: no current.
+current: [0.0, 0.0, 0.0]
+
+# Scene appearance. Kept here so reduced-visibility settings can be added in
+# one place later (no camera exists in Milestone 1).
+scene:
+  ambient: [0.3, 0.45, 0.55, 1.0]
+  background: [0.1, 0.35, 0.5, 1.0]

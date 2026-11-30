@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>rov_control</name>
+  <version>0.1.0</version>
+  <description>Closed-loop depth, heading and surge-speed control for the simple four-thruster ROV, and a pipeline waypoint follower. Publishes body wrench commands for rov_thrust_allocator. Includes a ground-truth state adapter and a scripted test runner for Gazebo Classic.</description>
+  <maintainer email="ziad@todo.todo">ziad</maintainer>
+  <license>Apache-2.0</license>
+
+  <exec_depend>gazebo_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>inspection_sim</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>python3-matplotlib</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>rcl_interfaces</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>rov_description</exec_depend>
+  <exec_depend>rov_thrust_allocator</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

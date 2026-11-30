@@ -1,0 +1,100 @@
+<?xml version="1.0"?>
+<!-- Body link: inertia, added mass, buoyancy volume and hydrodynamic damping. -->
+<root xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- link_extras: elements inserted into base_link (sensors attached to the hull). -->
+  <xacro:macro name="rov_body" params="body propeller thrusters current **link_extras">
+    <xacro:property name="L" value="${body['size'][0]}"/>
+    <xacro:property name="W" value="${body['size'][1]}"/>
+    <xacro:property name="H" value="${body['size'][2]}"/>
+    <xacro:property name="m" value="${body['mass']}"/>
+    <xacro:property name="mp" value="${propeller['mass']}"/>
+    <xacro:property name="am" value="${body['added_mass']}"/>
+    <xacro:property name="d" value="${body['damping']}"/>
+    <!-- Shift the body mass so the vehicle CoM (body + propellers) is at the
+         base_link origin, which is the reference point for thrust allocation. -->
+    <xacro:property name="cx" value="${-mp * python.sum([t['position'][0] for t in thrusters]) / m}"/>
+    <xacro:property name="cy" value="${-mp * python.sum([t['position'][1] for t in thrusters]) / m}"/>
+    <xacro:property name="cz" value="${-mp * python.sum([t['position'][2] for t in thrusters]) / m}"/>
+
+    <link name="base_link">
+      <inertial>
+        <pose>${cx} ${cy} ${cz} 0 0 0</pose>
+        <mass>${m}</mass>
+        <inertia>
+          <ixx>${m * (W * W + H * H) / 12.0}</ixx>
+          <iyy>${m * (L * L + H * H) / 12.0}</iyy>
+          <izz>${m * (L * L + W * W) / 12.0}</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+        <fluid_added_mass>
+          <xx>${am['xx']}</xx>
+          <yy>${am['yy']}</yy>
+          <zz>${am['zz']}</zz>
+          <pp>${am['pp']}</pp>
+          <qq>${am['qq']}</qq>
+          <rr>${am['rr']}</rr>
+        </fluid_added_mass>
+      </inertial>
+
+      <!-- The Buoyancy system uses this collision volume and its centre. -->
+      <collision name="hull">
+        <pose>0 0 ${body['cob_above_com']} 0 0 0</pose>
+        <geometry>
+          <box><size>${L} ${W} ${H}</size></box>
+        </geometry>
+      </collision>
+
+      <visual name="hull_visual">
+        <pose>0 0 ${body['cob_above_com']} 0 0 0</pose>
+        <geometry>
+          <box><size>${L} ${W} ${H}</size></box>
+        </geometry>
+        <material>
+          <ambient>0.9 0.45 0.1 1</ambient>
+          <diffuse>0.9 0.45 0.1 1</diffuse>
+        </material>
+      </visual>
+
+      <!-- Marks the front of the vehicle in the GUI. -->
+      <visual name="bow_marker">
+        <pose>${L / 2.0} 0 ${body['cob_above_com']} 0 0 0</pose>
+        <geometry>
+          <box><size>0.01 0.1 0.05</size></box>
+        </geometry>
+        <material>
+          <ambient>0.1 0.1 0.1 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+
+      <xacro:insert_block name="link_extras"/>
+    </link>
+
+    <!-- Added mass is applied by the physics engine through <fluid_added_mass>,
+         so the plugin's own (finite-difference) added-mass and the Coriolis
+         terms derived from it are disabled. -->
+    <plugin filename="gz-sim-hydrodynamics-system"
+            name="gz::sim::systems::Hydrodynamics">
+      <link_name>base_link</link_name>
+      <disable_added_mass>true</disable_added_mass>
+      <disable_coriolis>true</disable_coriolis>
+      <xU>${d['xU']}</xU>
+      <xUabsU>${d['xUabsU']}</xUabsU>
+      <yV>${d['yV']}</yV>
+      <yVabsV>${d['yVabsV']}</yVabsV>
+      <zW>${d['zW']}</zW>
+      <zWabsW>${d['zWabsW']}</zWabsW>
+      <kP>${d['kP']}</kP>
+      <kPabsP>${d['kPabsP']}</kPabsP>
+      <mQ>${d['mQ']}</mQ>
+      <mQabsQ>${d['mQabsQ']}</mQabsQ>
+      <nR>${d['nR']}</nR>
+      <nRabsR>${d['nRabsR']}</nRabsR>
+      <default_current>${current}</default_current>
+    </plugin>
+  </xacro:macro>
+
+</root>

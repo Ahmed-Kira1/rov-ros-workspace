@@ -1,0 +1,255 @@
+<?xml version="1.0"?>
+<!--
+  Gazebo Classic 11 description of the simple four-thruster ROV.
+
+  Geometry, mass, and mount poses come from config/simple_rov.yaml. This file
+  does not use the Gazebo Sim plugins in simple_rov.sdf.xacro.
+
+  Classic buoyancy has no water surface. libBuoyancyPlugin requires a positive
+  volume on every link, including links with no collision. Each link is given
+  mass/water_density, so the net force is about zero and the vehicle stays at
+  its spawn depth. The geometric box (0.024 m3) would accelerate upward without
+  bound. Linear+quadratic damping is applied by librov_hydrodynamics_plugin.so
+  using the same body.damping coefficients as the Harmonic model. Added mass is
+  not applied on Classic yet.
+
+  Generate by hand:
+    xacro $(ros2 pkg prefix rov_description)/share/rov_description/xacro/simple_rov_classic.sdf.xacro
+-->
+<sdf version="1.6" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="params_file" default="$(find rov_description)/config/simple_rov.yaml"/>
+  <xacro:arg name="water_density" default="1000.0"/>
+
+  <xacro:property name="p" value="${xacro.load_yaml('$(arg params_file)')}"/>
+  <xacro:property name="rho" value="${float($(arg water_density))}"/>
+  <xacro:property name="body" value="${p['body']}"/>
+  <xacro:property name="propeller" value="${p['propeller']}"/>
+  <xacro:property name="thrusters" value="${p['thrusters']}"/>
+  <xacro:property name="sensors" value="${p['state_sensors']}"/>
+  <xacro:property name="damping" value="${body['damping']}"/>
+  <xacro:property name="L" value="${body['size'][0]}"/>
+  <xacro:property name="W" value="${body['size'][1]}"/>
+  <xacro:property name="H" value="${body['size'][2]}"/>
+  <xacro:property name="m" value="${body['mass']}"/>
+  <xacro:property name="mp" value="${propeller['mass']}"/>
+  <xacro:property name="hull_volume" value="${m / rho}"/>
+  <xacro:property name="propeller_volume" value="${mp / rho}"/>
+  <!-- Shift the body mass so the vehicle CoM (body + propellers) is at the
+       base_link origin. Symmetric thrusters leave this at zero. -->
+  <xacro:property name="cx" value="${-mp * python.sum([t['position'][0] for t in thrusters]) / m}"/>
+  <xacro:property name="cy" value="${-mp * python.sum([t['position'][1] for t in thrusters]) / m}"/>
+  <xacro:property name="cz" value="${-mp * python.sum([t['position'][2] for t in thrusters]) / m}"/>
+
+  <xacro:macro name="classic_thruster" params="t propeller">
+    <xacro:property name="pos" value="${t['position']}"/>
+    <xacro:property name="ax" value="${t['axis']}"/>
+    <xacro:property name="vis_pitch" value="${math.atan2(math.sqrt(ax[0] ** 2 + ax[1] ** 2), ax[2])}"/>
+    <xacro:property name="vis_yaw" value="${math.atan2(ax[1], ax[0])}"/>
+
+    <link name="propeller_${t['name']}">
+      <pose>${pos[0]} ${pos[1]} ${pos[2]} 0 0 0</pose>
+      <inertial>
+        <mass>${propeller['mass']}</mass>
+        <inertia>
+          <ixx>${0.5 * propeller['mass'] * propeller['radius'] ** 2}</ixx>
+          <iyy>${0.5 * propeller['mass'] * propeller['radius'] ** 2}</iyy>
+          <izz>${0.5 * propeller['mass'] * propeller['radius'] ** 2}</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <visual name="visual">
+        <pose>0 0 0 0 ${vis_pitch} ${vis_yaw}</pose>
+        <geometry>
+          <cylinder>
+            <radius>${propeller['radius']}</radius>
+            <length>${propeller['length']}</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.15 0.15 0.15 1</ambient>
+          <diffuse>0.15 0.15 0.15 1</diffuse>
+        </material>
+      </visual>
+    </link>
+
+    <joint name="thruster_${t['name']}_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>propeller_${t['name']}</child>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="classic_thrusters" params="thrusters propeller">
+    <xacro:if value="${len(thrusters) > 0}">
+      <xacro:classic_thruster t="${thrusters[0]}" propeller="${propeller}"/>
+      <xacro:classic_thrusters thrusters="${thrusters[1:]}" propeller="${propeller}"/>
+    </xacro:if>
+  </xacro:macro>
+
+  <xacro:macro name="buoyancy_propellers" params="thrusters">
+    <xacro:if value="${len(thrusters) > 0}">
+      <link name="propeller_${thrusters[0]['name']}">
+        <center_of_volume>0 0 0</center_of_volume>
+        <volume>${propeller_volume}</volume>
+      </link>
+      <xacro:buoyancy_propellers thrusters="${thrusters[1:]}"/>
+    </xacro:if>
+  </xacro:macro>
+
+  <xacro:macro name="classic_mounts" params="mounts names">
+    <xacro:if value="${len(names) > 0}">
+      <xacro:property name="mount_pose" value="${mounts[names[0]]}"/>
+      <frame name="${names[0]}">
+        <pose>${mount_pose[0]} ${mount_pose[1]} ${mount_pose[2]} ${mount_pose[3]} ${mount_pose[4]} ${mount_pose[5]}</pose>
+      </frame>
+      <xacro:classic_mounts mounts="${mounts}" names="${names[1:]}"/>
+    </xacro:if>
+  </xacro:macro>
+
+  <!-- Embed thruster geometry from simple_rov.yaml into RovThrusterPlugin SDF. -->
+  <xacro:macro name="classic_thruster_plugin_entry" params="t">
+    <xacro:property name="pos" value="${t['position']}"/>
+    <xacro:property name="ax" value="${t['axis']}"/>
+    <thruster>
+      <name>${t['name']}</name>
+      <position>${pos[0]} ${pos[1]} ${pos[2]}</position>
+      <axis>${ax[0]} ${ax[1]} ${ax[2]}</axis>
+      <min_thrust>${t['min_thrust']}</min_thrust>
+      <max_thrust>${t['max_thrust']}</max_thrust>
+    </thruster>
+  </xacro:macro>
+
+  <xacro:macro name="classic_thruster_plugin_entries" params="thrusters">
+    <xacro:if value="${len(thrusters) > 0}">
+      <xacro:classic_thruster_plugin_entry t="${thrusters[0]}"/>
+      <xacro:classic_thruster_plugin_entries thrusters="${thrusters[1:]}"/>
+    </xacro:if>
+  </xacro:macro>
+
+  <model name="${p['name']}">
+    <link name="base_link">
+      <pose>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>${cx} ${cy} ${cz} 0 0 0</pose>
+        <mass>${m}</mass>
+        <inertia>
+          <ixx>${m * (W * W + H * H) / 12.0}</ixx>
+          <iyy>${m * (L * L + H * H) / 12.0}</iyy>
+          <izz>${m * (L * L + W * W) / 12.0}</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+
+      <!-- Collision box is the visual hull. Buoyancy volumes are set on the
+           plugin so each link is neutrally buoyant. -->
+      <collision name="hull">
+        <pose>0 0 ${body['cob_above_com']} 0 0 0</pose>
+        <geometry>
+          <box><size>${L} ${W} ${H}</size></box>
+        </geometry>
+      </collision>
+
+      <visual name="hull_visual">
+        <pose>0 0 ${body['cob_above_com']} 0 0 0</pose>
+        <geometry>
+          <box><size>${L} ${W} ${H}</size></box>
+        </geometry>
+        <material>
+          <ambient>0.9 0.45 0.1 1</ambient>
+          <diffuse>0.9 0.45 0.1 1</diffuse>
+        </material>
+      </visual>
+
+      <visual name="bow_marker">
+        <pose>${L / 2.0} 0 ${body['cob_above_com']} 0 0 0</pose>
+        <geometry>
+          <box><size>0.01 0.1 0.05</size></box>
+        </geometry>
+        <material>
+          <ambient>0.1 0.1 0.1 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+
+      <sensor name="imu" type="imu">
+        <always_on>true</always_on>
+        <update_rate>${sensors['imu_rate']}</update_rate>
+        <xacro:if value="${sensors['imu_gyro_noise_stddev'] > 0 or sensors['imu_accel_noise_stddev'] > 0}">
+          <imu>
+            <angular_velocity>
+              <x><noise type="gaussian"><mean>0</mean><stddev>${sensors['imu_gyro_noise_stddev']}</stddev></noise></x>
+              <y><noise type="gaussian"><mean>0</mean><stddev>${sensors['imu_gyro_noise_stddev']}</stddev></noise></y>
+              <z><noise type="gaussian"><mean>0</mean><stddev>${sensors['imu_gyro_noise_stddev']}</stddev></noise></z>
+            </angular_velocity>
+            <linear_acceleration>
+              <x><noise type="gaussian"><mean>0</mean><stddev>${sensors['imu_accel_noise_stddev']}</stddev></noise></x>
+              <y><noise type="gaussian"><mean>0</mean><stddev>${sensors['imu_accel_noise_stddev']}</stddev></noise></y>
+              <z><noise type="gaussian"><mean>0</mean><stddev>${sensors['imu_accel_noise_stddev']}</stddev></noise></z>
+            </linear_acceleration>
+          </imu>
+        </xacro:if>
+        <plugin name="imu_plugin" filename="libgazebo_ros_imu_sensor.so">
+          <ros>
+            <namespace>/${p['name']}</namespace>
+            <remapping>~/out:=imu</remapping>
+          </ros>
+        </plugin>
+      </sensor>
+    </link>
+
+    <xacro:classic_thrusters thrusters="${thrusters}" propeller="${propeller}"/>
+    <xacro:classic_mounts mounts="${p['mounts']}" names="${python.sorted(p['mounts'].keys())}"/>
+
+    <plugin name="buoyancy" filename="libBuoyancyPlugin.so">
+      <fluid_density>${rho}</fluid_density>
+      <link name="base_link">
+        <center_of_volume>0 0 ${body['cob_above_com']}</center_of_volume>
+        <volume>${hull_volume}</volume>
+      </link>
+      <xacro:buoyancy_propellers thrusters="${thrusters}"/>
+    </plugin>
+
+    <plugin name="p3d" filename="libgazebo_ros_p3d.so">
+      <ros>
+        <namespace>/${p['name']}</namespace>
+        <remapping>odom:=odometry/ground_truth</remapping>
+      </ros>
+      <body_name>base_link</body_name>
+      <update_rate>${sensors['odometry_rate']}</update_rate>
+      <gaussian_noise>0</gaussian_noise>
+    </plugin>
+
+    <!-- Classic thruster actuation: Float64 [N] topics → body forces at YAML positions.
+         Geometry and limits come from simple_rov.yaml (single source of truth). -->
+    <plugin name="rov_thrusters" filename="librov_thruster_plugin.so">
+      <ros>
+        <namespace>/${p['name']}</namespace>
+      </ros>
+      <body_link>base_link</body_link>
+      <command_timeout>0.5</command_timeout>
+      <xacro:classic_thruster_plugin_entries thrusters="${thrusters}"/>
+    </plugin>
+
+    <!-- 6-DOF linear + quadratic damping (same keys as Harmonic Hydrodynamics).
+         Added mass is intentionally omitted on Classic for this milestone. -->
+    <plugin name="rov_hydrodynamics" filename="librov_hydrodynamics_plugin.so">
+      <body_link>base_link</body_link>
+      <xU>${damping['xU']}</xU>
+      <xUabsU>${damping['xUabsU']}</xUabsU>
+      <yV>${damping['yV']}</yV>
+      <yVabsV>${damping['yVabsV']}</yVabsV>
+      <zW>${damping['zW']}</zW>
+      <zWabsW>${damping['zWabsW']}</zWabsW>
+      <kP>${damping['kP']}</kP>
+      <kPabsP>${damping['kPabsP']}</kPabsP>
+      <mQ>${damping['mQ']}</mQ>
+      <mQabsQ>${damping['mQabsQ']}</mQabsQ>
+      <nR>${damping['nR']}</nR>
+      <nRabsR>${damping['nRabsR']}</nRabsR>
+    </plugin>
+  </model>
+</sdf>

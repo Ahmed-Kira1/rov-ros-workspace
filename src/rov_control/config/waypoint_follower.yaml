@@ -1,0 +1,50 @@
+# Pipeline waypoint follower parameters (ROS 2 parameter file).
+# SI units, world frame of the route file (Gazebo world: ENU, z up), angles in degrees here.
+waypoint_follower:
+  ros__parameters:
+    route_file: ''               # empty: config/routes/classic_pipeline.yaml; a bare file
+                                 # name is looked up in the installed config/routes/
+    start_mode: approach         # approach: drive to the first path point first
+                                 # join_nearest: join the nearest path leg directly
+    rate: 10.0                   # guidance / setpoint rate [Hz sim]
+    state_timeout: 0.5           # [s sim] older state -> ABORTED
+    terminal_publish_time: 2.0   # keep sending speed 0 this long after DONE/ABORTED [s]
+
+    # Inspection path = pipe centerline raised to the camera standoff (inspection_path.py).
+    inspection:
+      standoff: 2.5              # camera -> pipe top along the optical axis [m]
+      lateral_offset: 0.0        # path offset to the left of the pipe direction [m]
+      lead_in_out: true          # shift the path back by the camera look-ahead
+      camera_mount: camera_mount # mount name in the vehicle YAML (pose, pitch 30 deg down)
+
+    # Routes are rejected when the path leaves the controller envelope or the seabed.
+    envelope:
+      min_depth: 0.5             # [m], same as the controller
+      max_depth: 9.0
+      geofence: 18.0             # |x|, |y| limit [m] (seabed 40 m x 40 m, 2 m margin)
+
+    guidance:
+      cruise_speed: 0.3          # [m/s]
+      lookahead: 2.0             # LOS look-ahead Delta [m]
+      depth_lead: 0.0            # depth target taken this far ahead [m]
+      gentle_turn_deg: 30.0      # bends up to this are taken without stopping
+      switch_distance: 1.0       # gentle bends: switch legs this far before the vertex [m]
+      corner_speed: 0.2          # gentle bends: speed cap within corner_zone [m/s]
+      corner_zone: 2.0           # [m]
+      min_speed: 0.03            # floor of the braking profile [m/s]
+      brake_gain: 0.25           # braking profile u <= gain * distance to the stop point [1/s]
+      arrive_distance: 0.15      # stop point reached this close (along-track) [m]
+      heading_full_deg: 10.0     # full speed below this heading error
+      heading_zero_deg: 30.0     # zero speed above this heading error
+      turn_tolerance_deg: 5.0    # TURN / ALIGN done below this heading error ...
+      turn_rate_tolerance: 0.05  # ... and this yaw rate [rad/s]
+      max_vertical_rate: 0.2     # slope speed cap: 0.8 x depth setpoint_rate [m/s]
+      vertical_leg: 0.2          # legs shorter than this horizontally only change depth [m]
+      depth_tolerance: 0.1       # [m]
+      end_tolerance: 0.3         # end point acceptance, horizontal [m]
+      stop_speed: 0.02           # DONE below this speed [m/s]
+      max_cross_track: 3.0       # ABORTED above this [m]
+      leg_timeout_factor: 2.0    # leg time limit = factor * length / cruise + margin [s]
+      leg_timeout_margin: 60.0
+      min_approach: 0.5          # approach legs shorter than this are skipped [m]
+      surface_z: 0.0             # world z of the water surface [m]

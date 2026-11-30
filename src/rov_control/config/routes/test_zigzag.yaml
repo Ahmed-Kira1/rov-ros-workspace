@@ -1,0 +1,10 @@
+# Virtual schematic: gentle bends of about 19 deg, followed without stopping.
+format: rov_pipeline_route/1
+frame_id: world
+units: m
+pipe_diameter: 0.30
+centerline:
+  - [-2.0, 0.0, -9.85]
+  - [4.0, 1.0, -9.85]
+  - [10.0, 0.0, -9.85]
+  - [16.0, 1.0, -9.85]

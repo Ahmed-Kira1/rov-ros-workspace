@@ -1,0 +1,8 @@
+# Virtual schematic: pipe descending 1.35 m over 20 m (6.75 % slope), for depth tracking.
+format: rov_pipeline_route/1
+frame_id: world
+units: m
+pipe_diameter: 0.30
+centerline:
+  - [-2.0, 0.0, -8.5]
+  - [18.0, 0.0, -9.85]
