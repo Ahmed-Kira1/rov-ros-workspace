@@ -1,0 +1,70 @@
+# Sensor and health parameters for the localization nodes.
+# Units: metres, seconds, pascals, tesla, rad/s, m/s^2.
+sensor_simulator:
+  ros__parameters:
+    ground_truth_topic: /rov/odometry/ground_truth
+    twist_frame: world          # Gazebo Classic p3d. Use body for Gazebo Sim.
+    surface_z: 0.0
+    rho: 1000.0
+    gravity: 9.80665
+    p_atm: 101325.0
+    pressure_scale: 1.0
+    pressure_bias: 0.0
+    pressure_noise: 200.0       # Pa, about 2 cm of fresh water. Placeholder.
+    gyro_noise: 0.0
+    accel_noise: 0.0
+    mag_noise: 0.0
+    magnetic_field: [0.0, 0.00005, 0.0]   # Madgwick ENU: +X east, +Y north. Yaw 0 faces +X.
+    seed: 1
+    imu_frame: imu_link
+    dropout_imu: false
+    dropout_pressure: false
+    dropout_mag: false
+
+magnetic_gate:
+  ros__parameters:
+    expected_field: [0.0, 0.00005, 0.0]
+    magnitude_tolerance: 0.10
+    inclination_tolerance_deg: 10.0
+    reject_after: 0.20
+    recover_after: 0.50
+    gravity: 9.80665
+
+depth_calibration:
+  ros__parameters:
+    p_atm: 101325.0
+    rho: 1000.0
+    gravity: 9.80665
+    scale: 1.0
+    bias: 0.0
+    surface_z: 0.0
+    frame_id: odom
+
+orientation_selector:
+  ros__parameters:
+    nine_axis_timeout: 0.05
+    yaw_agree: 0.08            # rad, below the 0.10 rad step limit
+    yaw_stable_time: 0.50      # s of consistent 6-axis and 9-axis headings
+    yaw_settled_rate: 0.05     # rad/s, faster disagreement is still converging
+    yaw_correction_rate: 0.10  # rad/s bound on the magnetic correction
+
+operational_state:
+  ros__parameters:
+    imu_timeout: 0.05
+    pressure_timeout: 0.15
+    recover_after: 0.50
+    output_frame: odom
+    body_frame: base_link
+    gyro_variance: 0.0001
+    # Controller-facing vertical rate. This density is an initial hypothesis,
+    # not a measured acceleration spectrum. The measurement variance is taken
+    # from depth_pose. A gap above max_measurement_gap reinitializes the filter.
+    # max_pair_skew matches imu_timeout: farther samples are not combined.
+    acceleration_spectral_density: 0.01
+    max_measurement_gap: 0.20
+    max_pair_skew: 0.05
+
+localization_evaluator:
+  ros__parameters:
+    surface_z: 0.0
+    ground_truth_topic: /rov/odometry/ground_truth
