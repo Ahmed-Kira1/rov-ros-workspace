@@ -125,3 +125,17 @@ Do not claim autonomous horizontal localization from IMU and pressure alone.
 
 Development policy: use small, meaningful functional checks instead of
 large repeatability campaigns unless a material failure justifies them.
+
+### Pipeline navigation demo — 2026-12-07
+
+One Gazebo Classic run of `ros2 launch rov_control pipeline_mission.launch.py`
+on `config/routes/pipeline_demo.yaml` reached `DONE`. The route is a straight
+subset of the existing pipe. The ROV descended at the spawn, followed the
+inspection path east, and stopped near x = 12 m. Measured at `DONE`: horizontal
+error 0.139 m, depth error about 0, speed 0.017 m/s. The controller stayed
+`ACTIVE`. Log: `log/pipeline_demo_20261207/result.txt`.
+
+This mission used simulation ground truth for position, depth, heading, and
+surge. `/rov/state` was published by `ground_truth_state`, not by
+`/rov/localization/state`. It does not validate estimated horizontal position,
+estimated surge, or a camera.

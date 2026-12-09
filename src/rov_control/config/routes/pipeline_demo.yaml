@@ -1,0 +1,20 @@
+# Short inspection route on the Gazebo Classic pipe
+# (inspection_sim/worlds/pipeline_classic.sdf): a straight 0.30 m pipe,
+# axis along world x from -2 m to 18 m at y = 0, centre z = -9.85 m.
+#
+# Simulation only. The waypoint follower reads /rov/state from
+# ground_truth_state. That topic is Gazebo ground truth, not
+# /rov/localization/state. Horizontal position is not estimated.
+#
+# The first centre point is one camera look-ahead (2.375 m at the default
+# 2.5 m standoff) east of the spawn x = 0, so the generated ROV path starts
+# at the spawn and the vehicle descends before moving along the pipe.
+format: rov_pipeline_route/1
+frame_id: world
+units: m
+pipe_diameter: 0.30
+centerline:
+  - [2.375, 0.0, -9.85]
+  - [6.375, 0.0, -9.85]
+  - [10.375, 0.0, -9.85]
+  - [14.375, 0.0, -9.85]
