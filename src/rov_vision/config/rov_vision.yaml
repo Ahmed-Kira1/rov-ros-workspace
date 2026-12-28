@@ -1,0 +1,33 @@
+rov_vision_node:
+  ros__parameters:
+    # Matches the Gazebo Classic ROV inspection camera on feat/pipeline-demo
+    image_topic: "/rov/camera/image_raw"
+    depth_topic: "/rov/camera/depth/image_raw"
+    mode_topic: "/rov/system/mode"
+
+    # Inference settings (automatically falls back to pipe.onnx if ncnn is not installed)
+    imgsz: 320
+    threads: 4
+    conf_leak: 0.50
+    conf_crack: 0.30
+    conf_pipe: 0.40
+    iou: 0.50
+
+    # Hybrid two-stage pipeline: YOLOv8n 3-class (Leak/Crack/Pipe) + calibrated PipeFinder
+    pipe_detect_mode: "auto"   # auto | hybrid | color | model | off
+    use_refine: true
+    use_marks: true
+    use_pipe_gate: true
+
+    # False-alarm filters
+    persist: 2
+    min_area: 0.002
+    max_area: 0.60
+    min_dist: 0.10
+    max_dist: 2.0
+    require_depth: false
+
+    # Output & camera projection
+    publish_annotated: true
+    horizontal_fov_deg: 60.0
+    default_defect_range_m: 1.0
