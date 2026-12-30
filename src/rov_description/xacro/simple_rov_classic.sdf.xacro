@@ -199,6 +199,50 @@
           </ros>
         </plugin>
       </sensor>
+
+      <!-- Inspection camera. Pose is the existing camera_mount: 0.21 m forward,
+           0.03 m up, +0.5236 rad pitch. Gazebo Classic cameras look along +X,
+           and a positive pitch points +X down, so this is the same 30 degree
+           nose-down mount the inspection path already uses. The sensor and the
+           housing visual add no collision, mass, buoyancy, or damping.
+           Topics: /<name>/camera/image_raw (sensor_msgs/Image, 640x480 rgb8, 10 Hz)
+                   /<name>/camera/camera_info (sensor_msgs/CameraInfo). -->
+      <xacro:property name="cam" value="${p['mounts']['camera_mount']}"/>
+      <visual name="camera_housing">
+        <pose>${cam[0]} ${cam[1]} ${cam[2]} ${cam[3]} ${cam[4]} ${cam[5]}</pose>
+        <geometry>
+          <box><size>0.02 0.04 0.03</size></box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.05 0.05 0.05 1</diffuse>
+        </material>
+      </visual>
+      <sensor name="camera" type="camera">
+        <pose>${cam[0]} ${cam[1]} ${cam[2]} ${cam[3]} ${cam[4]} ${cam[5]}</pose>
+        <always_on>true</always_on>
+        <update_rate>10</update_rate>
+        <visualize>true</visualize>
+        <camera>
+          <horizontal_fov>1.047</horizontal_fov>
+          <image>
+            <width>640</width>
+            <height>480</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>0.05</near>
+            <far>30</far>
+          </clip>
+        </camera>
+        <plugin name="inspection_camera" filename="libgazebo_ros_camera.so">
+          <ros>
+            <namespace>/${p['name']}</namespace>
+          </ros>
+          <camera_name>camera</camera_name>
+          <frame_name>camera_mount</frame_name>
+        </plugin>
+      </sensor>
     </link>
 
     <xacro:classic_thrusters thrusters="${thrusters}" propeller="${propeller}"/>

@@ -4,9 +4,13 @@ Simulation model of a simple, finless, four-thruster ROV for Gazebo Harmonic.
 
 - Body: one box, 0.40 m long, 0.30 m wide, 0.20 m high (orange, black marker at the bow).
 - Thrusters: two horizontal (`left`, `right`) for surge and yaw, two vertical
-  (`front`, `rear`) for heave and pitch. There are no fins, no camera and no controller.
+  (`front`, `rear`) for heave and pitch. There are no fins and no controller.
 - State sensors: ground-truth odometry (50 Hz) and an IMU (100 Hz, noise off by default).
-- Mount frames `camera_mount` and `payload_mount` are already defined for later payloads.
+- Mount frames `camera_mount` and `payload_mount` are defined for payloads.
+  The Classic model places one inspection camera on `camera_mount` (640×480, 10 Hz,
+  60° horizontal field of view, looking along the mount +X at the existing 30°
+  nose-down pitch). It publishes `/rov/camera/image_raw` and `/rov/camera/camera_info`.
+  The Harmonic model still has the mount frame only.
 
 The model is generated with xacro from **one parameter file**,
 [`config/simple_rov.yaml`](config/simple_rov.yaml). The same file is read by

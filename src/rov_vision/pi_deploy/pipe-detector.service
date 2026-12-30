@@ -1,0 +1,16 @@
+[Unit]
+Description=PipeSonar - Pipe Leak/Crack detector (RealSense + YOLOv8n)
+# No network dependency: runs fully offline inside the ROV
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/pipe
+ExecStart=/home/pi/pipe-env/bin/python -u /home/pi/pipe/detect_realsense.py --fps 15 --view-fps 15 --skip 2 --no-refine --depth-every 3 --conf-crack 0.22
+# --fps 15 --view-fps 15: full 15 FPS camera + live stream; --skip 2: AI runs every 3rd frame (boxes kept in between)
+# allow the dashboard on port 80 (http://pi.local) without running as root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
