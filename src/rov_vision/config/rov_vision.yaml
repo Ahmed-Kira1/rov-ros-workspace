@@ -9,7 +9,7 @@ rov_vision_node:
     imgsz: 320
     threads: 4
     conf_leak: 0.50
-    conf_crack: 0.30
+    conf_crack: 0.22
     conf_pipe: 0.40
     iou: 0.50
 

@@ -88,6 +88,27 @@ pytest src/rov_vision/test
 
 ---
 
+## Live Raspberry Pi Camera -> ROS 2 Bridge
+
+When the real Raspberry Pi 4 + RealSense D435 is connected over Ethernet (`10.10.10.1`) or PipeROV Wi-Fi (`10.42.0.1`), you can stream its live frames and detections directly into the ROS 2 workspace (same topics as `rov_vision_node`):
+
+```bash
+# Build once
+colcon build --packages-select rov_vision
+source install/setup.bash
+
+# Start the live Pi bridge (auto-discovers 10.10.10.1 or 10.42.0.1)
+ros2 launch rov_vision pi_bridge.launch.py
+```
+
+Then inspect live ROS 2 topics or open RViz:
+```bash
+ros2 topic echo /rov/vision/status
+ros2 topic echo /rov/vision/detections
+```
+
+---
+
 ## Raspberry Pi 4 + RealSense D435 Standalone Deployment
 
 All scripts for running directly on the ROV's Raspberry Pi 4 with the Intel RealSense D435 and the offline **PipeSonar** web dashboard are in [`pi_deploy/`](pi_deploy/).

@@ -16,6 +16,8 @@ setup(
         (os.path.join('share', package_name, 'models'), glob('models/*.onnx')),
         (os.path.join('share', package_name, 'models', 'pipe3_ncnn_model'),
          glob('models/pipe3_ncnn_model/*')),
+        (os.path.join('share', package_name, 'models', 'pipe5_ncnn_model'),
+         glob('models/pipe5_ncnn_model/*')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -27,6 +29,7 @@ setup(
     entry_points={
         'console_scripts': [
             'rov_vision_node = rov_vision.vision_node:main',
+            'pi_vision_bridge_node = rov_vision.pi_bridge_node:main',
         ],
     },
 )
