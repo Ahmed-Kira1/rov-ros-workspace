@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>rov_comm</name>
+  <version>0.1.0</version>
+  <description>ROS 2 hardware communication bridge between ROS 2 (rov_control / rov_vision), Raspberry Pi, and Arduino Mega (4x BTS7960 thrusters, MPU-9250 IMU, pressure/temp/leak sensors, solenoid).</description>
+  <maintainer email="ayah59776@gmail.com">Aya-hassan101</maintainer>
+  <license>Apache-2.0</license>
+
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>rov_control</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
