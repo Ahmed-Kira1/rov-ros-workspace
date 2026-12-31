@@ -400,7 +400,10 @@ def start_web(state, port):
                     s["negatives"] = state.negatives
                     s["ips"] = _ips()
                     s["host"] = socket.gethostname()
-                    s["rov"] = mega.get_status()
+                    rov_st = mega.get_status()
+                    s["rov"] = rov_st
+                    if rov_st.get("pipe_x_err") is not None:
+                        s["pipe_offset"] = {"x_err": rov_st["pipe_x_err"], "y_err": 0.0}
                     self._send(json.dumps(s).encode(), "application/json")
                 elif p == "/api/sessions":
                     self._send(json.dumps(_sessions(state.results)).encode(), "application/json")

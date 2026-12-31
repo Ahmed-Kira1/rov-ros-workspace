@@ -23,6 +23,7 @@ setup(
     entry_points={
         'console_scripts': [
             'rov_mega_bridge_node = rov_comm.mega_bridge_node:main',
+            'rov_pid_pipe_node = rov_comm.pid_pipe_node:main',
         ],
     },
 )

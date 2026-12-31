@@ -46,3 +46,19 @@ def test_parse_rov_status():
     assert parsed["depth_cm"] == 120.5
     assert parsed["imu_ok"] is True
     assert parsed["motors"] == [45, 25, 0, 0]
+
+
+def test_pid_pipe_controller_solves_error():
+    from rov_comm.pid_pipe_node import PidPipeController
+
+    ctrl = PidPipeController(cruise_force_x=6.0, depth_hold=True)
+    ctrl.set_enabled(True, current_depth_cm=100.0)
+    # Pipe to the right (+0.5) & slightly deep (110 cm) -> clockwise yaw (-torque_z) and upward (+force_z)
+    fx, fz, tz, dbg = ctrl.step(pipe_x_err=0.5, depth_cm=110.0, now=10.0)
+    fx, fz, tz, dbg = ctrl.step(pipe_x_err=0.5, depth_cm=110.0, now=10.1)
+    assert dbg["state"] == "FOLLOW"
+    assert fx == 6.0 and tz < 0.0 and fz > 0.0
+    # Convert wrench -> 4x BTS7960 motors: clockwise yaw means left > right!
+    m = wrench_to_motors(fx, fz, tz)
+    assert m[0] > m[1] and m[2] > 0 and m[3] > 0, m
+
