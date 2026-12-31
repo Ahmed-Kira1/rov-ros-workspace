@@ -34,25 +34,28 @@ def wrench_to_motors(
     force_x: float,
     force_z: float,
     torque_z: float,
+    torque_x: float = 0.0,
     max_force_x: float = 20.0,
     max_force_z: float = 40.0,
     max_torque_z: float = 3.0,
+    max_torque_x: float = 3.0,
 ) -> List[int]:
-    """Convert body FLU Wrench (from rov_control) into 4x BTS7960 commands [-100..100].
+    """Convert body FLU Wrench (from rov_control / rov_pid_pipe_node) into 4x BTS7960 commands [-100..100].
 
     Thruster order matches rov_mega.ino:
       [0] Left Surge, [1] Right Surge, [2] Front-Left Heave, [3] Front-Right Heave
-    FLU convention: +force_x = forward, +force_z = up, +torque_z = yaw left (CCW).
+    FLU convention: +force_x = forward, +force_z = up, +torque_z = yaw left (CCW), +torque_x = roll right.
     """
     surge = (force_x / max(1e-6, max_force_x)) * 100.0
     heave = (force_z / max(1e-6, max_force_z)) * 100.0
-    # +torque_z = CCW (turn left) -> right thruster > left thruster
     yaw_ccw = (torque_z / max(1e-6, max_torque_z)) * 100.0
+    roll_cmd = (torque_x / max(1e-6, max_torque_x)) * 100.0
 
     left_surge = clamp_motor(surge - yaw_ccw)
     right_surge = clamp_motor(surge + yaw_ccw)
-    hv = clamp_motor(heave)
-    return [left_surge, right_surge, hv, hv]
+    fl_heave = clamp_motor(heave + roll_cmd)
+    fr_heave = clamp_motor(heave - roll_cmd)
+    return [left_surge, right_surge, fl_heave, fr_heave]
 
 
 def roll_pitch_to_quat(roll_deg: float, pitch_deg: float, yaw_deg: float = 0.0) -> Tuple[float, float, float, float]:
@@ -175,6 +178,7 @@ def main(args=None):
                 msg.force.x,
                 msg.force.z,
                 msg.torque.z,
+                torque_x=msg.torque.x,
                 max_force_x=float(self.get_parameter("max_force_x").value),
                 max_force_z=float(self.get_parameter("max_force_z").value),
                 max_torque_z=float(self.get_parameter("max_torque_z").value),

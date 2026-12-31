@@ -152,12 +152,18 @@ footer{color:var(--dim);font-size:11px;text-align:center;padding:10px}
       <div class="stat"><div class="k">Floatie Solenoid</div><div class="v" id="rFloat" style="font-size:18px">—</div></div>
       <div class="stat"><div class="k">Current (IS0)</div><div class="v" id="rCur" style="font-size:18px">—</div></div>
     </div>
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
       <button class="btn" id="autoBtn" style="margin:0;border-color:var(--ok);color:var(--ok);font-weight:700" onclick="rovToggleAuto()">🤖 AUTO FOLLOW PIPE</button>
       <label style="font-size:12px;color:var(--dim);display:flex;align-items:center;gap:4px;cursor:pointer">
         <input type="checkbox" id="dhChk" onchange="rovDepthHold(this.checked)"> Depth Hold
       </label>
+      <label style="font-size:12px;color:var(--dim);display:flex;align-items:center;gap:4px;cursor:pointer">
+        <input type="checkbox" id="rhChk" onchange="rovRollHold(this.checked)"> Roll Stabilize (IMU)
+      </label>
       <span id="rModeTag" style="margin-left:auto;font-size:12px;color:var(--cyan);font-weight:600">MODE: MANUAL</span>
+    </div>
+    <div id="rPidBar" style="font-size:11px;color:var(--dim);background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:8px;padding:5px 8px;margin-bottom:10px;font-variant-numeric:tabular-nums">
+      PID ▸ Yaw: <b style="color:var(--cyan)">0.0</b> · Depth: <b style="color:var(--cyan)">0.0</b> · Roll: <b style="color:var(--cyan)">0.0</b> (err: 0.0°)
     </div>
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;font-size:12px;color:var(--dim)">
       <span>Speed: <b id="spdVal" style="color:var(--cyan)">30%</b></span>
@@ -338,12 +344,15 @@ async function poll(){
    $('#autoBtn').style.background=isAuto?'rgba(61,255,162,.22)':'none';
    $('#rModeTag').textContent='MODE: '+r.mode+(isAuto?(' · '+r.auto_state):'')+(r.pipe_x_err!=null?(' · x='+(r.pipe_x_err>=0?'+':'')+r.pipe_x_err.toFixed(2)):'');
    $('#rModeTag').style.color=isAuto?'var(--ok)':'var(--cyan)';
+   $('#rhChk').checked=!!r.roll_hold;
+   if(r.pid){const p=r.pid;$('#rPidBar').innerHTML=`PID ▸ Yaw: <b style="color:var(--cyan)">${(p.yaw_out??0).toFixed(1)}</b> · Depth: <b style="color:var(--cyan)">${(p.depth_out??0).toFixed(1)}</b> · Roll: <b style="color:var(--ok)">${(p.roll_out??0).toFixed(1)}</b> (err: ${(p.roll_err??0).toFixed(1)}°)`;}
   }
  }catch(e){$('#conn').className='tag off';$('#conn').textContent='OFFLINE'}
 }
 function rovToggleAuto(){const on=$('#autoBtn').dataset.on==='1';const sp=+$('#spdRng').value;fetch(`/api/rov/cmd?auto=${on?0:1}&speed=${sp}`,{cache:'no-store'}).catch(()=>{})}
 function rovSpeed(v){fetch('/api/rov/cmd?speed='+v,{cache:'no-store'}).catch(()=>{})}
 function rovDepthHold(on){fetch('/api/rov/cmd?depth_hold='+(on?1:0),{cache:'no-store'}).catch(()=>{})}
+function rovRollHold(on){fetch('/api/rov/cmd?roll_hold='+(on?1:0),{cache:'no-store'}).catch(()=>{})}
 function rovDrive(s0,s1,s2,s3){const sp=+$('#spdRng').value;fetch(`/api/rov/cmd?m0=${s0*sp}&m1=${s1*sp}&m2=${s2*sp}&m3=${s3*sp}`,{cache:'no-store'}).catch(()=>{})}
 function rovSingle(i){const m=[0,0,0,0];m[i]=+$('#spdRng').value;fetch(`/api/rov/cmd?m0=${m[0]}&m1=${m[1]}&m2=${m[2]}&m3=${m[3]}`,{cache:'no-store'}).catch(()=>{})}
 function rovStop(){fetch('/api/rov/cmd?stop=1',{cache:'no-store'}).catch(()=>{})}

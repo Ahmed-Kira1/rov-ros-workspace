@@ -54,7 +54,9 @@ class MegaBridge:
         self.auto_state = "IDLE"     # IDLE | SEARCH | FOLLOW | LOST_STOP
         self.auto_speed = 30         # cruise speed % (10..80)
         self.depth_hold = False      # optional heave PID on pressure_raw
+        self.roll_hold = False       # optional differential heave PID on MPU-9250 roll_deg
         self.target_pressure = None
+        self.target_roll = None
         self.pipe_x_err = None       # -1 (left) .. +1 (right), None if not seen
         self.pipe_status = "WAITING"
         self._follow_start = None
@@ -62,8 +64,11 @@ class MegaBridge:
         self._last_vision_t = None
         self._prev_x_err = 0.0
         self._prev_p_err = 0.0
+        self._prev_r_err = 0.0
+        self._last_roll_err = 0.0
         self.yaw_pid = PID(kp=35.0, ki=4.0, kd=8.0, output_limit=50.0, integral_limit=15.0, anti_windup=True)
         self.depth_pid = PID(kp=0.6, ki=0.06, kd=0.25, output_limit=35.0, integral_limit=10.0, anti_windup=True)
+        self.roll_pid = PID(kp=1.2, ki=0.1, kd=0.3, output_limit=35.0, integral_limit=10.0, anti_windup=True)
         threading.Thread(target=self._watch_loop, daemon=True).start()
 
     def _watch_loop(self):
@@ -104,9 +109,12 @@ class MegaBridge:
             lnk = lnk or self.link
             self.mode = "MANUAL"
             self.auto_state = "IDLE"
+            self.roll_hold = False
             self.motors = [0, 0, 0, 0]
             self.yaw_pid.reset()
             self.depth_pid.reset()
+            self.roll_pid.reset()
+            self._last_roll_err = 0.0
             self._last_vision_t = None
         if lnk is not None:
             lnk.set_motors(0, 0, 0, 0)
@@ -117,20 +125,50 @@ class MegaBridge:
         with self.lock:
             self.pipe_x_err = pipe_x_err
             self.pipe_status = pipe_status
-            if self.mode != "AUTO" or self.link is None:
+            if self.link is None:
+                return
+            if self.mode != "AUTO" and not self.roll_hold:
                 return
             lnk = self.link
             if lnk.telemetry.get("leak"):
                 self.mode = "MANUAL"
                 self.auto_state = "IDLE"
+                self.roll_hold = False
                 self.motors = [0, 0, 0, 0]
                 self.yaw_pid.reset()
                 self.depth_pid.reset()
+                self.roll_pid.reset()
                 lnk.set_motors(0, 0, 0, 0)
                 return
 
             dt = 0.0 if self._last_vision_t is None else min(0.2, max(0.0, now - self._last_vision_t))
             self._last_vision_t = now
+
+            # Roll Stabilization PID via MPU-9250/6500 roll_deg (differential M2/M3 heave)
+            roll_out = 0
+            if self.roll_hold and lnk.telemetry.get("imu_ok"):
+                r_deg = lnk.telemetry.get("roll_deg")
+                if r_deg is not None:
+                    if self.target_roll is None:
+                        self.target_roll = float(r_deg)
+                        self._prev_r_err = 0.0
+                    # Wrap angle difference into [-180, +180]
+                    r_err = (float(r_deg) - self.target_roll + 180.0) % 360.0 - 180.0
+                    r_rate = (r_err - self._prev_r_err) / dt if dt > 1e-4 else 0.0
+                    self._prev_r_err = r_err
+                    self._last_roll_err = r_err
+                    roll_out = int(round(self.roll_pid.update(r_err, r_rate, dt)))
+            else:
+                self._last_roll_err = 0.0
+
+            # If only Roll Stabilization is active (not AUTO), stabilize M2/M3 while preserving M0/M1
+            if self.mode != "AUTO":
+                fl = max(-100, min(100, roll_out))
+                fr = max(-100, min(100, -roll_out))
+                self.motors = [self.motors[0], self.motors[1], fl, fr]
+                m = self.motors
+                lnk.set_motors(m[0], m[1], m[2], m[3])
+                return
 
             cruise = max(10, min(80, int(self.auto_speed)))
             search_spd = max(10, cruise // 2)
@@ -148,6 +186,9 @@ class MegaBridge:
                     self._prev_p_err = p_err
                     heave = int(round(self.depth_pid.update(p_err, p_rate, dt)))
 
+            fl_hv = max(-100, min(100, heave + roll_out))
+            fr_hv = max(-100, min(100, heave - roll_out))
+
             if pipe_x_err is not None:
                 self._last_pipe_seen = now
                 if self.auto_state != "FOLLOW":
@@ -158,11 +199,10 @@ class MegaBridge:
                 x_err = float(pipe_x_err)
                 x_rate = (x_err - self._prev_x_err) / dt if dt > 1e-4 else 0.0
                 self._prev_x_err = x_err
-                # Scale PID yaw output proportionally to cruise speed
                 yaw = self.yaw_pid.update(x_err, x_rate, dt) * (cruise / 40.0)
                 ls = max(-100, min(100, int(round(cruise + yaw))))
                 rs = max(-100, min(100, int(round(cruise - yaw))))
-                self.motors = [ls, rs, heave, heave]
+                self.motors = [ls, rs, fl_hv, fr_hv]
             elif self.auto_state == "FOLLOW":
                 lost_for = now - (self._last_pipe_seen or now)
                 followed_for = now - (self._follow_start or now)
@@ -173,10 +213,10 @@ class MegaBridge:
                     self.yaw_pid.reset()
                     self.depth_pid.reset()
                 else:
-                    self.motors = [search_spd, search_spd, heave, heave]
+                    self.motors = [search_spd, search_spd, fl_hv, fr_hv]
             else:
                 self.auto_state = "SEARCH"
-                self.motors = [search_spd, search_spd, heave, heave]
+                self.motors = [search_spd, search_spd, fl_hv, fr_hv]
 
             m = self.motors
             lnk.set_motors(m[0], m[1], m[2], m[3])
@@ -191,12 +231,16 @@ class MegaBridge:
             auto_state = self.auto_state
             auto_speed = self.auto_speed
             depth_hold = self.depth_hold
+            roll_hold = self.roll_hold
             pipe_x_err = self.pipe_x_err
+            roll_err = self._last_roll_err
         if lnk is None:
             return {
                 "connected": False, "port": None, "motors": motors, "led_pwm": led,
                 "mode": mode, "auto_state": auto_state, "auto_speed": auto_speed,
-                "depth_hold": depth_hold, "pipe_x_err": pipe_x_err, "tel": {}, "err": err,
+                "depth_hold": depth_hold, "roll_hold": roll_hold, "pipe_x_err": pipe_x_err,
+                "pid": {"yaw_out": 0.0, "depth_out": 0.0, "roll_out": 0.0, "roll_err": 0.0},
+                "tel": {}, "err": err,
             }
         return {
             "connected": bool(lnk.connected),
@@ -207,8 +251,14 @@ class MegaBridge:
             "auto_state": auto_state,
             "auto_speed": auto_speed,
             "depth_hold": depth_hold,
+            "roll_hold": roll_hold,
             "pipe_x_err": pipe_x_err,
-            "pid": {"yaw_out": round(self.yaw_pid.output, 2), "depth_out": round(self.depth_pid.output, 2)},
+            "pid": {
+                "yaw_out": round(self.yaw_pid.output, 2),
+                "depth_out": round(self.depth_pid.output, 2),
+                "roll_out": round(self.roll_pid.output, 2),
+                "roll_err": round(roll_err, 1),
+            },
             "tel": dict(lnk.telemetry),
             "err": "",
         }
@@ -224,8 +274,20 @@ class MegaBridge:
         if "depth_hold" in qs:
             with self.lock:
                 self.depth_hold = (qs["depth_hold"][0] == "1")
+                self.depth_pid.reset()
                 if self.depth_hold:
                     self.target_pressure = lnk.telemetry.get("pressure_raw")
+        if "roll_hold" in qs:
+            with self.lock:
+                self.roll_hold = (qs["roll_hold"][0] == "1")
+                self.roll_pid.reset()
+                self._last_roll_err = 0.0
+                if self.roll_hold:
+                    r = lnk.telemetry.get("roll_deg")
+                    self.target_roll = float(r) if r is not None else None
+                elif self.mode != "AUTO":
+                    self.motors = [self.motors[0], self.motors[1], 0, 0]
+                    lnk.set_motors(*self.motors)
         if qs.get("auto", [""])[0] == "1":
             with self.lock:
                 self.mode = "AUTO"
