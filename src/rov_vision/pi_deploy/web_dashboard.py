@@ -1,9 +1,10 @@
-"""Web dashboard for the pipe detector (served by the Pi itself, works fully offline).
+"""Web dashboard for the pipe detector + Arduino Mega ROV bridge (served by the Pi, works fully offline).
 
 Routes
   /                      dashboard (dashboard.html)
   /stream                live MJPEG (RGB + detections | depth)
-  /api/status            live stats (JSON)
+  /api/status            live stats + live Arduino Mega ROV telemetry (JSON)
+  /api/rov/cmd           control 4x BTS7960 motors, LED PWM, emergency floatie solenoid
   /api/sessions          list of saved runs
   /api/session/<run>     detections of one run (JSON)
   /files/<run>/<path>    images / csv / video from a run
@@ -13,13 +14,246 @@ import json
 import mimetypes
 import socket
 import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote, urlparse
 
 HERE = Path(__file__).resolve().parent
+
+# Allow importing rov_link and rov_control.pid from Pi deploy dirs or ROS workspace
+for _p in (
+    HERE,
+    Path("/home/pi/rov_comm"),
+    HERE.parent / "rov_comm" / "pi",
+    HERE.parents[2] / "rov-ros-workspace" / "src" / "rov_control",
+    HERE.parents[2] / "rov_control",
+):
+    if _p.exists() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+try:
+    from rov_control.pid import PID
+except ImportError:
+    from pid import PID
+
+
+class MegaBridge:
+    """Auto-connecting background bridge to Arduino Mega via RovLink + Auto Pipe Following. Never blocks camera/vision."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.link = None
+        self.last_err = ""
+        self.motors = [0, 0, 0, 0]
+        self.led_pwm = 0
+        # Autonomous pipe-following state using rov_control.pid.PID
+        self.mode = "MANUAL"         # "MANUAL" or "AUTO"
+        self.auto_state = "IDLE"     # IDLE | SEARCH | FOLLOW | LOST_STOP
+        self.auto_speed = 30         # cruise speed % (10..80)
+        self.depth_hold = False      # optional heave PID on pressure_raw
+        self.target_pressure = None
+        self.pipe_x_err = None       # -1 (left) .. +1 (right), None if not seen
+        self.pipe_status = "WAITING"
+        self._follow_start = None
+        self._last_pipe_seen = None
+        self._last_vision_t = None
+        self._prev_x_err = 0.0
+        self._prev_p_err = 0.0
+        self.yaw_pid = PID(kp=35.0, ki=4.0, kd=8.0, output_limit=50.0, integral_limit=15.0, anti_windup=True)
+        self.depth_pid = PID(kp=0.6, ki=0.06, kd=0.25, output_limit=35.0, integral_limit=10.0, anti_windup=True)
+        threading.Thread(target=self._watch_loop, daemon=True).start()
+
+    def _watch_loop(self):
+        while True:
+            with self.lock:
+                lnk = self.link
+            if lnk is None:
+                try:
+                    from rov_link import RovLink, find_mega_port
+                    port = find_mega_port()
+                    if Path(port).exists():
+                        new_link = RovLink(port)
+                        with self.lock:
+                            self.link = new_link
+                            self.last_err = ""
+                except Exception as e:
+                    with self.lock:
+                        self.last_err = str(e)
+            else:
+                if not Path(lnk.port).exists():
+                    try:
+                        lnk.close()
+                    except Exception:
+                        pass
+                    with self.lock:
+                        self.link = None
+                        self.motors = [0, 0, 0, 0]
+                        self.mode = "MANUAL"
+                        self.auto_state = "IDLE"
+                else:
+                    # Safety: leak detected on Mega -> force MANUAL + stop
+                    if lnk.telemetry.get("leak"):
+                        self._force_stop(lnk)
+            time.sleep(0.5)
+
+    def _force_stop(self, lnk=None):
+        with self.lock:
+            lnk = lnk or self.link
+            self.mode = "MANUAL"
+            self.auto_state = "IDLE"
+            self.motors = [0, 0, 0, 0]
+            self.yaw_pid.reset()
+            self.depth_pid.reset()
+            self._last_vision_t = None
+        if lnk is not None:
+            lnk.set_motors(0, 0, 0, 0)
+
+    def update_vision(self, pipe_x_err, pipe_status):
+        """Called every frame by detect_realsense.py with latest pipe horizontal offset (-1..1 or None)."""
+        now = time.time()
+        with self.lock:
+            self.pipe_x_err = pipe_x_err
+            self.pipe_status = pipe_status
+            if self.mode != "AUTO" or self.link is None:
+                return
+            lnk = self.link
+            if lnk.telemetry.get("leak"):
+                self.mode = "MANUAL"
+                self.auto_state = "IDLE"
+                self.motors = [0, 0, 0, 0]
+                self.yaw_pid.reset()
+                self.depth_pid.reset()
+                lnk.set_motors(0, 0, 0, 0)
+                return
+
+            dt = 0.0 if self._last_vision_t is None else min(0.2, max(0.0, now - self._last_vision_t))
+            self._last_vision_t = now
+
+            cruise = max(10, min(80, int(self.auto_speed)))
+            search_spd = max(10, cruise // 2)
+
+            # Depth hold via rov_control.pid.PID (enabled via dashboard checkbox for water tests)
+            heave = 0
+            if self.depth_hold:
+                p_raw = lnk.telemetry.get("pressure_raw")
+                if p_raw is not None:
+                    if self.target_pressure is None:
+                        self.target_pressure = p_raw
+                        self._prev_p_err = 0.0
+                    p_err = float(p_raw - self.target_pressure)
+                    p_rate = (p_err - self._prev_p_err) / dt if dt > 1e-4 else 0.0
+                    self._prev_p_err = p_err
+                    heave = int(round(self.depth_pid.update(p_err, p_rate, dt)))
+
+            if pipe_x_err is not None:
+                self._last_pipe_seen = now
+                if self.auto_state != "FOLLOW":
+                    self.auto_state = "FOLLOW"
+                    self._follow_start = now
+                    self.yaw_pid.reset()
+                    self._prev_x_err = float(pipe_x_err)
+                x_err = float(pipe_x_err)
+                x_rate = (x_err - self._prev_x_err) / dt if dt > 1e-4 else 0.0
+                self._prev_x_err = x_err
+                # Scale PID yaw output proportionally to cruise speed
+                yaw = self.yaw_pid.update(x_err, x_rate, dt) * (cruise / 40.0)
+                ls = max(-100, min(100, int(round(cruise + yaw))))
+                rs = max(-100, min(100, int(round(cruise - yaw))))
+                self.motors = [ls, rs, heave, heave]
+            elif self.auto_state == "FOLLOW":
+                lost_for = now - (self._last_pipe_seen or now)
+                followed_for = now - (self._follow_start or now)
+                if lost_for > 3.0 and followed_for >= 2.0:
+                    self.auto_state = "LOST_STOP"
+                    self.mode = "MANUAL"
+                    self.motors = [0, 0, 0, 0]
+                    self.yaw_pid.reset()
+                    self.depth_pid.reset()
+                else:
+                    self.motors = [search_spd, search_spd, heave, heave]
+            else:
+                self.auto_state = "SEARCH"
+                self.motors = [search_spd, search_spd, heave, heave]
+
+            m = self.motors
+            lnk.set_motors(m[0], m[1], m[2], m[3])
+
+    def get_status(self):
+        with self.lock:
+            lnk = self.link
+            motors = list(self.motors)
+            led = self.led_pwm
+            err = self.last_err
+            mode = self.mode
+            auto_state = self.auto_state
+            auto_speed = self.auto_speed
+            depth_hold = self.depth_hold
+            pipe_x_err = self.pipe_x_err
+        if lnk is None:
+            return {
+                "connected": False, "port": None, "motors": motors, "led_pwm": led,
+                "mode": mode, "auto_state": auto_state, "auto_speed": auto_speed,
+                "depth_hold": depth_hold, "pipe_x_err": pipe_x_err, "tel": {}, "err": err,
+            }
+        return {
+            "connected": bool(lnk.connected),
+            "port": lnk.port,
+            "motors": motors,
+            "led_pwm": led,
+            "mode": mode,
+            "auto_state": auto_state,
+            "auto_speed": auto_speed,
+            "depth_hold": depth_hold,
+            "pipe_x_err": pipe_x_err,
+            "pid": {"yaw_out": round(self.yaw_pid.output, 2), "depth_out": round(self.depth_pid.output, 2)},
+            "tel": dict(lnk.telemetry),
+            "err": "",
+        }
+
+    def apply_cmd(self, qs):
+        with self.lock:
+            lnk = self.link
+        if lnk is None:
+            return {"ok": False, "err": "Arduino Mega not connected"}
+        if "speed" in qs:
+            with self.lock:
+                self.auto_speed = max(10, min(80, int(qs["speed"][0])))
+        if "depth_hold" in qs:
+            with self.lock:
+                self.depth_hold = (qs["depth_hold"][0] == "1")
+                if self.depth_hold:
+                    self.target_pressure = lnk.telemetry.get("pressure_raw")
+        if qs.get("auto", [""])[0] == "1":
+            with self.lock:
+                self.mode = "AUTO"
+                self.auto_state = "SEARCH"
+                self._follow_start = None
+                self._last_pipe_seen = None
+                self.target_pressure = lnk.telemetry.get("pressure_raw")
+        elif qs.get("auto", [""])[0] == "0":
+            self._force_stop(lnk)
+        if qs.get("stop", ["0"])[0] == "1":
+            self._force_stop(lnk)
+        elif any(k in qs for k in ("m0", "m1", "m2", "m3")):
+            m = [int(qs.get(f"m{i}", [0])[0]) for i in range(4)]
+            with self.lock:
+                self.mode = "MANUAL"
+                self.auto_state = "IDLE"
+                self.motors = [max(-100, min(100, v)) for v in m]
+            lnk.set_motors(m[0], m[1], m[2], m[3])
+        if "led" in qs:
+            led = max(0, min(255, int(qs["led"][0])))
+            lnk.set_led(led)
+            with self.lock:
+                self.led_pwm = led
+        if qs.get("emg", ["0"])[0] == "1":
+            lnk.trigger_emergency()
+        if qs.get("rst_emg", ["0"])[0] == "1":
+            lnk.reset_emergency()
+        return {"ok": True, "rov": self.get_status()}
 
 
 class LiveState:
@@ -82,8 +316,19 @@ def _session(root, run):
         return list(csv.DictReader(fh))[-2000:]
 
 
+_MEGA = None
+
+
+def get_mega():
+    global _MEGA
+    if _MEGA is None:
+        _MEGA = MegaBridge()
+    return _MEGA
+
+
 def start_web(state, port):
     page_path = HERE / "dashboard.html"
+    mega = get_mega()
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -99,7 +344,9 @@ def start_web(state, port):
             self.wfile.write(body)
 
         def do_GET(self):
-            p = unquote(self.path.split("?")[0])
+            parsed = urlparse(self.path)
+            p = unquote(parsed.path)
+            qs = parse_qs(parsed.query)
             try:
                 if p == "/stream":
                     self.send_response(200)
@@ -116,12 +363,10 @@ def start_web(state, port):
                                              + str(len(jpg)).encode() + b"\r\n\r\n" + jpg + b"\r\n")
                         time.sleep(0.05)
                 elif p == "/snapshot.jpg" or p == "/frame.jpg":
-                    # latest frame only -> the browser asks again when it has shown it (no lag build-up)
                     with state.lock:
                         jpg = state.jpg or b""
                     self._send(jpg, "image/jpeg")
                 elif p == "/api/calibrate":
-                    # "🎯 Set pipe colour": learn the pipe colour from the centre square of the current frame
                     from pipe_finder import calibrate
                     with state.lock:
                         raw = None if state.raw is None else state.raw.copy()
@@ -131,7 +376,7 @@ def start_web(state, port):
                     self._send(json.dumps({"ok": True, "cfg": cfg}).encode(), "application/json")
                 elif p == "/api/capture":
                     import cv2
-                    neg = "neg=1" in self.path  # "Not a defect" button -> negative example for retraining
+                    neg = "neg=1" in self.path
                     with state.lock:
                         raw = None if state.raw is None else state.raw.copy()
                     if raw is None:
@@ -144,6 +389,9 @@ def start_web(state, port):
                     state.negatives = len(list((HERE / "captures" / "negatives").glob("*.jpg")))
                     self._send(json.dumps({"ok": True, "name": name, "count": state.captures,
                                            "negatives": state.negatives}).encode(), "application/json")
+                elif p == "/api/rov/cmd":
+                    res = mega.apply_cmd(qs)
+                    self._send(json.dumps(res).encode(), "application/json")
                 elif p == "/api/status":
                     with state.lock:
                         s = dict(state.status)
@@ -152,6 +400,7 @@ def start_web(state, port):
                     s["negatives"] = state.negatives
                     s["ips"] = _ips()
                     s["host"] = socket.gethostname()
+                    s["rov"] = mega.get_status()
                     self._send(json.dumps(s).encode(), "application/json")
                 elif p == "/api/sessions":
                     self._send(json.dumps(_sessions(state.results)).encode(), "application/json")

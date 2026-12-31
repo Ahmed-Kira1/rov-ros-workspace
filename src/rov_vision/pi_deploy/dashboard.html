@@ -90,6 +90,7 @@ footer{color:var(--dim);font-size:11px;text-align:center;padding:10px}
   <div><h1>PIPE<b>SONAR</b></h1><div class="sub">ROV PIPELINE LEAK &amp; CRACK INSPECTION</div></div>
   <div class="pill">
     <span class="tag" id="conn">CONNECTING…</span>
+    <span class="tag" id="megaTag">MEGA: —</span>
     <span class="tag" id="fpsTag">— FPS</span>
     <span class="tag" id="upTag">UP 0:00</span>
   </div>
@@ -140,6 +141,50 @@ footer{color:var(--dim);font-size:11px;text-align:center;padding:10px}
     <h3>Sonar · position &amp; distance</h3>
     <canvas id="radar"></canvas>
     <div class="legend"><span><i class="dot" style="background:var(--leak)"></i>Leak</span><span><i class="dot" style="background:var(--crack)"></i>Crack</span><span>rings = 0.5 m</span></div>
+   </div>
+   <div class="card" style="margin-top:16px">
+    <h3>ROV Hardware · Arduino Mega (4× BTS7960 + Sensors)</h3>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px">
+      <div class="stat"><div class="k">Pressure / Depth</div><div class="v cy" id="rDepth" style="font-size:18px">—</div><div class="k" id="rPressRaw">raw: —</div></div>
+      <div class="stat"><div class="k">Water Temp (A5)</div><div class="v" id="rTempW" style="font-size:18px">—</div><div class="k" id="rTempI">inner: —</div></div>
+      <div class="stat"><div class="k">IMU Roll / Pitch</div><div class="v" id="rImu" style="font-size:17px">—</div><div class="k" id="rImuSt">MPU-9250: —</div></div>
+      <div class="stat"><div class="k">Leak Sensor</div><div class="v" id="rLeak" style="font-size:18px">—</div></div>
+      <div class="stat"><div class="k">Floatie Solenoid</div><div class="v" id="rFloat" style="font-size:18px">—</div></div>
+      <div class="stat"><div class="k">Current (IS0)</div><div class="v" id="rCur" style="font-size:18px">—</div></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+      <button class="btn" id="autoBtn" style="margin:0;border-color:var(--ok);color:var(--ok);font-weight:700" onclick="rovToggleAuto()">🤖 AUTO FOLLOW PIPE</button>
+      <label style="font-size:12px;color:var(--dim);display:flex;align-items:center;gap:4px;cursor:pointer">
+        <input type="checkbox" id="dhChk" onchange="rovDepthHold(this.checked)"> Depth Hold
+      </label>
+      <span id="rModeTag" style="margin-left:auto;font-size:12px;color:var(--cyan);font-weight:600">MODE: MANUAL</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;font-size:12px;color:var(--dim)">
+      <span>Speed: <b id="spdVal" style="color:var(--cyan)">30%</b></span>
+      <input id="spdRng" type="range" min="10" max="80" step="5" value="30" onchange="rovSpeed(this.value)" oninput="$('#spdVal').textContent=this.value+'%'" style="flex:1">
+      <span>LED: <b id="ledVal" style="color:var(--cyan)">0</b></span>
+      <input id="ledRng" type="range" min="0" max="255" step="15" value="0" onchange="rovLed(this.value)" oninput="$('#ledVal').textContent=this.value" style="width:90px">
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px">
+      <button class="btn" style="margin:0" onmousedown="rovDrive(1,-1,0,0)" onmouseup="rovStop()" onmouseleave="rovStop()" ontouchstart="rovDrive(1,-1,0,0)" ontouchend="rovStop()">↶ LEFT</button>
+      <button class="btn" style="margin:0" onmousedown="rovDrive(1,1,0,0)" onmouseup="rovStop()" onmouseleave="rovStop()" ontouchstart="rovDrive(1,1,0,0)" ontouchend="rovStop()">▲ FWD</button>
+      <button class="btn" style="margin:0" onmousedown="rovDrive(-1,1,0,0)" onmouseup="rovStop()" onmouseleave="rovStop()" ontouchstart="rovDrive(-1,1,0,0)" ontouchend="rovStop()">↷ RIGHT</button>
+      <button class="btn" style="margin:0" onmousedown="rovDrive(0,0,1,1)" onmouseup="rovStop()" onmouseleave="rovStop()" ontouchstart="rovDrive(0,0,1,1)" ontouchend="rovStop()">⬆ UP</button>
+      <button class="btn" style="margin:0;border-color:var(--crack);color:var(--crack);font-weight:700" onclick="rovStop()">■ STOP</button>
+      <button class="btn" style="margin:0" onmousedown="rovDrive(0,0,-1,-1)" onmouseup="rovStop()" onmouseleave="rovStop()" ontouchstart="rovDrive(0,0,-1,-1)" ontouchend="rovStop()">⬇ DIVE</button>
+      <button class="btn" style="margin:0;grid-column:2" onmousedown="rovDrive(-1,-1,0,0)" onmouseup="rovStop()" onmouseleave="rovStop()" ontouchstart="rovDrive(-1,-1,0,0)" ontouchend="rovStop()">▼ BACK</button>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+      <button class="btn" style="margin:0;padding:4px 8px" onmousedown="rovSingle(0)" onmouseup="rovStop()" onmouseleave="rovStop()">M0 L-Surge</button>
+      <button class="btn" style="margin:0;padding:4px 8px" onmousedown="rovSingle(1)" onmouseup="rovStop()" onmouseleave="rovStop()">M1 R-Surge</button>
+      <button class="btn" style="margin:0;padding:4px 8px" onmousedown="rovSingle(2)" onmouseup="rovStop()" onmouseleave="rovStop()">M2 FL-Heave</button>
+      <button class="btn" style="margin:0;padding:4px 8px" onmousedown="rovSingle(3)" onmouseup="rovStop()" onmouseleave="rovStop()">M3 FR-Heave</button>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button class="btn" style="margin:0;border-color:var(--crack);color:var(--crack)" onclick="rovEmg(false)">🚨 EMG FLOATIE</button>
+      <button class="btn" style="margin:0;border-color:var(--dim);color:var(--dim)" onclick="rovEmg(true)">↺ RESET EMG</button>
+      <span id="rMotState" style="margin-left:auto;font-size:11px;color:var(--dim)">M: 0, 0, 0, 0</span>
+    </div>
    </div>
    <div class="card" style="margin-top:16px">
     <h3>Event Log</h3>
@@ -274,8 +319,36 @@ async function poll(){
   $('#sysTable').innerHTML=`<tr><td>Host</td><td>${s.host}</td></tr><tr><td>Model</td><td>YOLOv8n · NCNN · 320 px</td></tr>
    <tr><td>Camera</td><td>Intel RealSense D435 (RGB + depth)</td></tr><tr><td>Session folder</td><td>${s.run}</td></tr>
    <tr><td>Total detections</td><td>${s.total}</td></tr><tr><td>Uptime</td><td>${fmtUp(s.uptime)}</td></tr>`;
+  if(s.rov){const r=s.rov,t=r.tel||{};
+   $('#megaTag').className='tag '+(r.connected?'live':'off');
+   $('#megaTag').textContent=r.connected?('MEGA: '+r.port):'MEGA: OFFLINE';
+   $('#rDepth').textContent=t.depth_cm!=null?(t.depth_cm+' cm'):'—';
+   $('#rPressRaw').textContent='raw: '+(t.pressure_raw??'—');
+   $('#rTempW').textContent=t.temp_water_raw!=null?('raw '+t.temp_water_raw):'—';
+   $('#rTempI').textContent='inner: '+(t.temp_inner_raw??'—');
+   $('#rImu').textContent=(t.roll_deg!=null&&t.pitch_deg!=null)?(t.roll_deg.toFixed(1)+'° / '+t.pitch_deg.toFixed(1)+'°'):'—';
+   $('#rImuSt').textContent='MPU-9250: '+(t.imu_ok?'OK':'OFF');
+   $('#rLeak').textContent=t.leak?'LEAK!':'OK';$('#rLeak').style.color=t.leak?'var(--crack)':'var(--ok)';
+   const FS=['IDLE','INFLATING','DONE'];$('#rFloat').textContent=FS[t.floatie_state]??'—';
+   $('#rCur').textContent=t.current_is0??'—';
+   $('#rMotState').textContent='M: '+(r.motors||[0,0,0,0]).join(', ');
+   const isAuto=r.mode==='AUTO';
+   $('#autoBtn').dataset.on=isAuto?'1':'0';
+   $('#autoBtn').textContent=isAuto?('⏹ EXIT AUTO ('+(r.auto_state||'AUTO')+')'):'🤖 AUTO FOLLOW PIPE';
+   $('#autoBtn').style.background=isAuto?'rgba(61,255,162,.22)':'none';
+   $('#rModeTag').textContent='MODE: '+r.mode+(isAuto?(' · '+r.auto_state):'')+(r.pipe_x_err!=null?(' · x='+(r.pipe_x_err>=0?'+':'')+r.pipe_x_err.toFixed(2)):'');
+   $('#rModeTag').style.color=isAuto?'var(--ok)':'var(--cyan)';
+  }
  }catch(e){$('#conn').className='tag off';$('#conn').textContent='OFFLINE'}
 }
+function rovToggleAuto(){const on=$('#autoBtn').dataset.on==='1';const sp=+$('#spdRng').value;fetch(`/api/rov/cmd?auto=${on?0:1}&speed=${sp}`,{cache:'no-store'}).catch(()=>{})}
+function rovSpeed(v){fetch('/api/rov/cmd?speed='+v,{cache:'no-store'}).catch(()=>{})}
+function rovDepthHold(on){fetch('/api/rov/cmd?depth_hold='+(on?1:0),{cache:'no-store'}).catch(()=>{})}
+function rovDrive(s0,s1,s2,s3){const sp=+$('#spdRng').value;fetch(`/api/rov/cmd?m0=${s0*sp}&m1=${s1*sp}&m2=${s2*sp}&m3=${s3*sp}`,{cache:'no-store'}).catch(()=>{})}
+function rovSingle(i){const m=[0,0,0,0];m[i]=+$('#spdRng').value;fetch(`/api/rov/cmd?m0=${m[0]}&m1=${m[1]}&m2=${m[2]}&m3=${m[3]}`,{cache:'no-store'}).catch(()=>{})}
+function rovStop(){fetch('/api/rov/cmd?stop=1',{cache:'no-store'}).catch(()=>{})}
+function rovLed(v){fetch('/api/rov/cmd?led='+v,{cache:'no-store'}).catch(()=>{})}
+function rovEmg(rst){if(!rst&&!confirm('Trigger Emergency Floatie Solenoid (3s)?'))return;fetch('/api/rov/cmd?'+(rst?'rst_emg=1':'emg=1'),{cache:'no-store'}).catch(()=>{})}
 function renderLog(){$('#log').innerHTML=logItems.map(e=>`<div class="ev ${e.c}"><b style="color:${COL[e.c]}">${e.c}</b>
  <span>${(e.conf*100).toFixed(0)}%</span><span>${e.d!=null?e.d.toFixed(2)+' m':'no depth'}</span><span class="t">${e.t.toLocaleTimeString()}</span></div>`).join('')}
 setInterval(poll,500);poll();

@@ -587,6 +587,19 @@ def main():
                 state.status.update(fps=round(fps, 1), dets=[l for l, d_ in zip(labels, dets) if d_[4] != ok_id],
                                     radar=radar, total=total, counts=counts, pipe_status=pipe_status,
                                     leak=counts.get("Leak", 0), crack=counts.get("Crack", 0))
+            if a.port:
+                try:
+                    from web_dashboard import get_mega
+                    pipe_x_err = None
+                    if healthy:
+                        bp = max(healthy, key=lambda d_: (d_[2] - d_[0]) * (d_[3] - d_[1]))
+                        pipe_x_err = round(((bp[0] + bp[2]) / 2.0 / W) * 2.0 - 1.0, 3)
+                    elif pipes:
+                        px1, _, px2, _, _ = pipes[0]
+                        pipe_x_err = round(((px1 + px2) / 2.0 / W) * 2.0 - 1.0, 3)
+                    get_mega().update_vision(pipe_x_err, pipe_status)
+                except Exception:
+                    pass
 
             if a.save_video:
                 if writer is None:
